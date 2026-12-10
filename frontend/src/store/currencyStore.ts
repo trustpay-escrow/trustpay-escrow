@@ -202,39 +202,52 @@ export const useCurrencyStore = create<CurrencyState>()(
   )
 );
 
+const FX_API_URL = 'https://allratestoday.com/api/compat/exchangerate-host/latest?base=USD';
+
+// The source publishes once per working day, so polls reuse the table in between.
+const USD_RATES_TTL_MS = 6 * 60 * 60 * 1000;
+let usdRatesCache: { rates: Partial<Record<FiatCurrency, number>>; fetchedAt: number } | null = null;
+
+/** Units of each fiat currency per 1 USD. */
+async function fetchUsdRates() {
+  if (usdRatesCache && Date.now() - usdRatesCache.fetchedAt < USD_RATES_TTL_MS) {
+    return usdRatesCache;
+  }
+  const response = await fetch(FX_API_URL);
+  if (!response.ok) throw new Error('FX API unreachable');
+  const data = await response.json();
+  if (!data?.rates?.EUR) throw new Error('FX API returned no rates');
+
+  usdRatesCache = { rates: { ...data.rates, USD: 1 }, fetchedAt: Date.now() };
+  return usdRatesCache;
+}
+
 /**
- * Fetches live FX rates from a public API (e.g., exchangerate.host or similar).
- * Returns array of FXRate objects for all crypto/fiat pairs.
+ * Fetches daily fiat reference rates and derives every crypto/fiat pair from them.
+ * Pairs that still depend on a hardcoded number are returned with source 'fallback'.
  */
 export async function fetchLiveFXRates(): Promise<FXRate[]> {
   const results: FXRate[] = [];
-  const timestamp = new Date().toISOString();
 
   try {
-    // Use exchangerate.host free API (no key required, supports crypto)
-    // We'll fetch USD rates first, then compute cross rates
-    const response = await fetch('https://api.exchangerate.host/latest?base=USD');
-    if (!response.ok) throw new Error('FX API unreachable');
-    const data = await response.json();
-
-    const usdRates = data.rates as Record<string, number>;
+    const { rates: usdRates, fetchedAt } = await fetchUsdRates();
+    const timestamp = new Date(fetchedAt).toISOString();
 
     for (const crypto of CRYPTO_CURRENCIES) {
-      // Get crypto/USD rate from CoinGecko or similar
-      // For now use fallback crypto/USD, compute fiat cross rates
-      const cryptoUsdRate = FALLBACK_RATES[crypto].USD;
+      // EURC follows EUR and USDC/PYUSD follow USD; XLM has no live USD price here yet.
+      const cryptoUsdRate = crypto === 'EURC' ? 1 / usdRates.EUR! : FALLBACK_RATES[crypto].USD;
 
       for (const fiat of FIAT_CURRENCIES) {
-        const fiatUsdRate = usdRates[fiat] ?? FALLBACK_RATES.USDC[fiat]; // USD/fiat
-        // crypto/fiat = crypto/USD * USD/fiat
-        const rate = cryptoUsdRate / fiatUsdRate;
+        const liveFiatRate = usdRates[fiat];
+        const usdFiatRate = liveFiatRate ?? FALLBACK_RATES.USDC[fiat];
 
         results.push({
           base: crypto,
           quote: fiat,
-          rate,
+          // crypto/fiat = crypto/USD * USD/fiat
+          rate: cryptoUsdRate * usdFiatRate,
           timestamp,
-          source: 'live',
+          source: crypto !== 'XLM' && liveFiatRate ? 'live' : 'fallback',
         });
       }
     }
@@ -243,6 +256,7 @@ export async function fetchLiveFXRates(): Promise<FXRate[]> {
   } catch (error) {
     console.warn('[CurrencyStore] Live FX fetch failed, using fallback:', error);
     // Return fallback rates as live with fallback source
+    const timestamp = new Date().toISOString();
     for (const crypto of CRYPTO_CURRENCIES) {
       for (const fiat of FIAT_CURRENCIES) {
         results.push({

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useCurrencyStore, FIAT_CURRENCIES, FALLBACK_RATES, createInitialRates } from './currencyStore';
 
 describe('useCurrencyStore Zustand Store', () => {
@@ -150,5 +150,58 @@ describe('useCurrencyStore Zustand Store', () => {
     const updated = useCurrencyStore.getState();
     expect(updated.lastError).toBe('Network error');
     expect(updated.isConnected).toBe(false);
+  });
+});
+
+describe('fetchLiveFXRates', () => {
+  // Fresh module per test so the cached USD table does not leak between them
+  const load = async () => {
+    vi.resetModules();
+    return (await import('./currencyStore')).fetchLiveFXRates;
+  };
+  const mockRates = (rates: Record<string, number>) =>
+    vi.fn(async () => new Response(JSON.stringify({ base: 'USD', rates })));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('multiplies the crypto/USD price by the USD/fiat rate', async () => {
+    vi.stubGlobal('fetch', mockRates({ EUR: 0.8, JPY: 160 }));
+    const rates = await (await load())();
+    const find = (base: string, quote: string) => rates.find((r) => r.base === base && r.quote === quote);
+
+    expect(find('USDC', 'JPY')).toMatchObject({ rate: 160, source: 'live' });
+    expect(find('USDC', 'USD')).toMatchObject({ rate: 1, source: 'live' });
+    expect(find('EURC', 'USD')?.rate).toBeCloseTo(1.25);
+    expect(find('EURC', 'EUR')?.rate).toBeCloseTo(1);
+    expect(find('XLM', 'JPY')?.rate).toBeCloseTo(0.11 * 160);
+  });
+
+  it('labels pairs that use a hardcoded number as fallback', async () => {
+    vi.stubGlobal('fetch', mockRates({ EUR: 0.8 }));
+    const rates = await (await load())();
+    const find = (base: string, quote: string) => rates.find((r) => r.base === base && r.quote === quote);
+
+    expect(find('USDC', 'NGN')).toMatchObject({ rate: FALLBACK_RATES.USDC.NGN, source: 'fallback' });
+    expect(find('XLM', 'EUR')?.source).toBe('fallback');
+  });
+
+  it('reuses the daily table instead of requesting it on every poll', async () => {
+    const fetchMock = mockRates({ EUR: 0.8 });
+    vi.stubGlobal('fetch', fetchMock);
+    const fetchLiveFXRates = await load();
+    await fetchLiveFXRates();
+    await fetchLiveFXRates();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the fallback table when the API is unreachable', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const rates = await (await load())();
+    expect(rates.every((r) => r.source === 'fallback')).toBe(true);
+    expect(rates.find((r) => r.base === 'USDC' && r.quote === 'EUR')?.rate).toBe(FALLBACK_RATES.USDC.EUR);
   });
 });
