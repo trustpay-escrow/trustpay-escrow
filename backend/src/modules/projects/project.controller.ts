@@ -1,7 +1,12 @@
 import { Request, Response } from 'express';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
-import { projectSchema, updateProjectSchema, ProjectStatus } from '../../shared/utils/validators.js';
+import {
+  normalizeStellarAddress,
+  projectSchema,
+  updateProjectSchema,
+  ProjectStatus,
+} from '../../shared/utils/validators.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
 import {
   auditDenied,
@@ -136,6 +141,41 @@ export const getProjects = async (req: Request, res: Response): Promise<any> => 
   }
 };
 
+/**
+ * Atomically resolves the `users.id` for a normalized Stellar address (#342).
+ *
+ * Uses `INSERT ... ON CONFLICT (stellar_address) DO NOTHING` so concurrent
+ * requests cannot race into a unique-constraint failure and an existing user's
+ * role is never overwritten, then reads the row back by its exact address.
+ * Returns null on any failure — callers must not fall back to another user.
+ */
+async function upsertUserIdByAddress(
+  stellarAddress: string,
+  role: 'client' | 'freelancer'
+): Promise<string | null> {
+  const { error: upsertError } = await supabase
+    .from('users')
+    .upsert([{ stellar_address: stellarAddress, role }], {
+      onConflict: 'stellar_address',
+      ignoreDuplicates: true,
+    });
+  if (upsertError) {
+    logger.error(`Failed to upsert ${role} user record`, { error: upsertError });
+    return null;
+  }
+
+  const { data: user, error: selectError } = await supabase
+    .from('users')
+    .select('id')
+    .eq('stellar_address', stellarAddress)
+    .maybeSingle();
+  if (selectError || !user?.id) {
+    logger.error(`Failed to read back ${role} user record`, { error: selectError });
+    return null;
+  }
+  return user.id;
+}
+
 export const createProject = async (req: Request, res: Response): Promise<any> => {
   try {
     const validationResult = projectSchema.safeParse(req.body);
@@ -171,51 +211,43 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
       retainer_config
     } = validationResult.data;
 
-    let userId: string | null = null;
-    const { data: userData } = await supabase
-      .from('users')
-      .select('id')
-      .eq('stellar_address', client_address)
-      .single();
+    // The client is always the authenticated wallet (#342). A body-supplied
+    // client_address is only accepted if it matches the session; anything else
+    // is an attempt to create a project under someone else's address.
+    const sessionAddress = normalizeStellarAddress((req as AuthenticatedRequest).user?.stellar_address);
+    if (!sessionAddress) {
+      return res.status(401).json({ error: 'Authenticated Stellar address required' });
+    }
+    if (client_address && !sameAddress(client_address, sessionAddress)) {
+      auditDenied({
+        action: 'create',
+        actor: sessionAddress,
+        resource: 'project',
+        resourceId: 'new',
+        reason: 'client_address does not match the authenticated wallet',
+        details: { client_address },
+      });
+      return res.status(403).json({ error: 'client_address must match the authenticated wallet' });
+    }
+    const clientAddress = sessionAddress;
 
-    if (userData && userData.id) {
-      userId = userData.id;
-    } else {
-      const { data: newUser } = await supabase
-        .from('users')
-        .insert([{ stellar_address: client_address, role: 'client' }])
-        .select('id')
-        .single();
-      
-      if (newUser) {
-        userId = newUser.id;
-      } else {
-        const { data: fallbackUser } = await supabase.from('users').select('id').limit(1).single();
-        userId = fallbackUser?.id || null;
-      }
+    if (freelancer_address && sameAddress(freelancer_address, clientAddress)) {
+      return res.status(400).json({ error: 'client_address and freelancer_address must be different wallets' });
     }
 
+    // Resolve users atomically. There is deliberately no fallback: if a row
+    // cannot be resolved the request fails instead of assigning the project
+    // to an unrelated user (#342).
+    const userId = await upsertUserIdByAddress(clientAddress, 'client');
     if (!userId) {
-      return res.status(400).json({ error: 'Failed to resolve client user ID' });
+      return res.status(500).json({ error: 'Failed to resolve client user record' });
     }
 
     let freelancerUserId: string | null = null;
     if (freelancer_address) {
-      const { data: fUser } = await supabase
-        .from('users')
-        .select('id')
-        .eq('stellar_address', freelancer_address)
-        .maybeSingle();
-
-      if (fUser?.id) {
-        freelancerUserId = fUser.id;
-      } else {
-        const { data: newFUser } = await supabase
-          .from('users')
-          .insert([{ stellar_address: freelancer_address, role: 'freelancer' }])
-          .select('id')
-          .single();
-        freelancerUserId = newFUser?.id || null;
+      freelancerUserId = await upsertUserIdByAddress(freelancer_address, 'freelancer');
+      if (!freelancerUserId) {
+        return res.status(500).json({ error: 'Failed to resolve freelancer user record' });
       }
     }
 
@@ -336,7 +368,7 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
       message: 'Project created successfully',
       project: {
         ...newProject,
-        client_address,
+        client_address: clientAddress,
         freelancer_address: freelancer_address || null,
         milestones: createdMilestones || [],
         files: createdFiles || [],
