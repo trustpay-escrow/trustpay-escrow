@@ -25,6 +25,19 @@ export const projectSchema = z.object({
 
 export type ProjectFormData = z.infer<typeof projectSchema>;
 
+export const PROJECT_STATUSES = ['draft', 'open', 'in_progress', 'disputed', 'completed', 'cancelled'] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const updateProjectSchema = z.object({
+  status: z.enum(PROJECT_STATUSES).optional(),
+  contract_id: z.string().min(1).optional(),
+  project_id_onchain: z.union([z.number(), z.string().min(1), z.bigint()]).optional(),
+  freelancer_address: z.string().min(1).optional(),
+  arbiter_address: z.string().min(1).optional(),
+});
+
+export type UpdateProjectData = z.infer<typeof updateProjectSchema>;
+
 export const milestoneSchema = z.object({
   title: z.string().min(2, 'Title must be at least 2 characters').max(150, 'Title is too long'),
   description: z.string().optional(),
@@ -103,8 +116,17 @@ export const counterOfferMilestoneSchema = z.object({
 
 export const counterOfferSchema = z.object({
   action: z.enum(['counter', 'accept', 'decline']),
-  milestones: z.array(counterOfferMilestoneSchema).min(1).max(60).optional(),
+  milestones: z
+    .array(counterOfferMilestoneSchema)
+    .min(1)
+    .max(60)
+    .refine(
+      (terms) => new Set(terms.map((t) => t.milestone_index)).size === terms.length,
+      { message: 'Counter-offer milestone_index values must be unique' }
+    )
+    .optional(),
   note: z.string().max(2000).optional(),
+  /** @deprecated Ignored by the server: the actor is always the authenticated wallet (#345). */
   actor_address: z.string().optional(),
 });
 

@@ -431,59 +431,226 @@ export const getProjectById = async (req: AuthenticatedRequest, res: Response): 
   }
 };
 
-export const updateProject = async (req: Request, res: Response): Promise<any> => {
+/**
+ * Legal project lifecycle transitions. Terminal states (completed, cancelled) have no exits.
+ * Re-sending the current status is treated as an idempotent no-op and is not listed here.
+ */
+export const PROJECT_STATUS_TRANSITIONS: Record<ProjectStatus, ProjectStatus[]> = {
+  draft: ['open', 'in_progress', 'cancelled'],
+  open: ['in_progress', 'cancelled'],
+  in_progress: ['disputed', 'completed', 'cancelled'],
+  disputed: ['completed'],
+  completed: [],
+  cancelled: [],
+};
+
+/** States in which the client may still freely (re)assign participants. */
+const PRE_ESCROW_STATUSES: ProjectStatus[] = ['draft', 'open'];
+/** States in which a write-once on-chain binding may still be recorded for the first time. */
+const BINDABLE_STATUSES: ProjectStatus[] = ['draft', 'open', 'in_progress'];
+
+function canSetProjectStatus(
+  target: ProjectStatus,
+  current: ProjectStatus,
+  roles: ProjectRole[],
+  platformArbiter: boolean
+): boolean {
+  switch (target) {
+    case 'open':
+    case 'in_progress':
+    case 'cancelled':
+      return roles.includes('client');
+    case 'disputed':
+      return roles.includes('client') || roles.includes('freelancer');
+    case 'completed':
+      // in_progress -> completed: either party (e.g. mutual cancellation settlement).
+      // disputed -> completed: assigned/platform arbiter ruling, or either party claiming a dispute timeout.
+      if (roles.length > 0) return true;
+      return current === 'disputed' && platformArbiter;
+    case 'draft':
+    default:
+      return false;
+  }
+}
+
+async function resolveUserId(stellarAddress: string, role: 'freelancer' | 'arbiter'): Promise<string | null> {
+  const { data: user } = await supabase
+    .from('users')
+    .select('id')
+    .eq('stellar_address', stellarAddress)
+    .maybeSingle();
+
+  if (user?.id) return user.id;
+  if (role === 'arbiter') return null; // arbiters must already be registered
+
+  const { data: newUser } = await supabase
+    .from('users')
+    .insert([{ stellar_address: stellarAddress, role }])
+    .select('id')
+    .single();
+  return newUser?.id || null;
+}
+
+/**
+ * PATCH /api/projects/:id
+ * Enforces participant RBAC, write-once on-chain bindings, and the project status state machine (#341).
+ */
+export const updateProject = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
-    const { id } = req.params;
-    const { status, contract_id, project_id_onchain, freelancer_address, arbiter_address } = req.body;
+    const id = String(req.params.id);
+    const actor = req.user?.stellar_address;
+    if (!actor) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    const validation = updateProjectSchema.safeParse(req.body);
+    if (!validation.success) {
+      return res.status(400).json({ error: 'Validation failed', details: validation.error.issues });
+    }
+    const { status, contract_id, project_id_onchain, freelancer_address, arbiter_address } = validation.data;
+
+    if (
+      status === undefined &&
+      contract_id === undefined &&
+      project_id_onchain === undefined &&
+      freelancer_address === undefined &&
+      arbiter_address === undefined
+    ) {
+      return res.status(400).json({ error: 'No updatable fields provided' });
+    }
+
+    const participants = await getProjectParticipants(id, ['status', 'contract_id', 'project_id_onchain']);
+    if (!participants) {
+      return res.status(404).json({ error: 'Project not found' });
+    }
+
+    const project = participants.project;
+    const currentStatus = (project.status || 'draft') as ProjectStatus;
+    const roles = getProjectRoles(actor, participants);
+    const platformArbiter = isPlatformArbiter(req.user?.role);
+    const isClient = roles.includes('client');
+
+    const deny = (reason: string) => {
+      auditDenied({ action: 'project.update', actor, resource: 'project', resourceId: id, reason, details: { body: validation.data, roles } });
+      return res.status(403).json({ error: `Forbidden: ${reason}` });
+    };
+
+    if (roles.length === 0 && !(platformArbiter && currentStatus === 'disputed')) {
+      return deny('you are not a participant (client, freelancer, or arbiter) of this project');
+    }
 
     const updatePayload: Record<string, any> = {};
-    if (status) updatePayload.status = status;
-    if (contract_id) updatePayload.contract_id = contract_id;
-    if (project_id_onchain !== undefined) updatePayload.project_id_onchain = project_id_onchain;
 
-    if (freelancer_address) {
-      const { data: user } = await supabase
-        .from('users')
-        .select('id')
-        .eq('stellar_address', freelancer_address)
-        .maybeSingle();
+    // --- Write-once on-chain bindings (client only) -------------------------------------------
+    const bindingRequested =
+      contract_id !== undefined ||
+      project_id_onchain !== undefined ||
+      freelancer_address !== undefined ||
+      arbiter_address !== undefined;
 
-      if (user?.id) {
-        updatePayload.freelancer_id = user.id;
+    if (bindingRequested && !isClient) {
+      return deny('only the project client may bind contract_id, project_id_onchain, freelancer_address, or arbiter_address');
+    }
+
+    if (contract_id !== undefined) {
+      if (project.contract_id) {
+        if (project.contract_id !== contract_id) {
+          return res.status(409).json({ error: 'contract_id is already bound on-chain and cannot be changed' });
+        }
+      } else if (!BINDABLE_STATUSES.includes(currentStatus)) {
+        return res.status(409).json({ error: `contract_id cannot be bound while project is '${currentStatus}'` });
       } else {
-        const { data: newUser } = await supabase
-          .from('users')
-          .insert([{ stellar_address: freelancer_address, role: 'freelancer' }])
-          .select('id')
-          .single();
-        if (newUser?.id) updatePayload.freelancer_id = newUser.id;
+        updatePayload.contract_id = contract_id;
       }
     }
 
-    if (arbiter_address) {
-      const { data: arbiterUser } = await supabase
-        .from('users')
-        .select('id')
-        .eq('stellar_address', arbiter_address)
-        .maybeSingle();
-
-      if (arbiterUser?.id) {
-        updatePayload.arbiter_id = arbiterUser.id;
+    if (project_id_onchain !== undefined) {
+      const existing = project.project_id_onchain;
+      if (existing !== null && existing !== undefined) {
+        if (String(existing) !== String(project_id_onchain)) {
+          return res.status(409).json({ error: 'project_id_onchain is already bound on-chain and cannot be changed' });
+        }
+      } else if (!BINDABLE_STATUSES.includes(currentStatus)) {
+        return res.status(409).json({ error: `project_id_onchain cannot be bound while project is '${currentStatus}'` });
+      } else {
+        updatePayload.project_id_onchain =
+          typeof project_id_onchain === 'bigint' ? project_id_onchain.toString() : project_id_onchain;
       }
     }
 
-    const { data: updated, error } = await supabase
-      .from('projects')
-      .update(updatePayload)
-      .eq('id', id)
-      .select('*')
-      .single();
+    if (freelancer_address !== undefined) {
+      if (sameAddress(freelancer_address, participants.clientAddress)) {
+        return res.status(400).json({ error: 'The client cannot be assigned as the freelancer' });
+      }
+      if (!sameAddress(freelancer_address, participants.freelancerAddress)) {
+        const reassigning = Boolean(project.freelancer_id);
+        const allowed = reassigning
+          ? PRE_ESCROW_STATUSES.includes(currentStatus)
+          : BINDABLE_STATUSES.includes(currentStatus);
+        if (!allowed) {
+          return res.status(409).json({ error: `freelancer cannot be ${reassigning ? 'reassigned' : 'assigned'} while project is '${currentStatus}'` });
+        }
+        const freelancerId = await resolveUserId(freelancer_address, 'freelancer');
+        if (!freelancerId) {
+          return res.status(500).json({ error: 'Failed to resolve freelancer user' });
+        }
+        updatePayload.freelancer_id = freelancerId;
+      }
+    }
+
+    if (arbiter_address !== undefined) {
+      if (
+        sameAddress(arbiter_address, participants.clientAddress) ||
+        sameAddress(arbiter_address, freelancer_address ?? participants.freelancerAddress)
+      ) {
+        return res.status(400).json({ error: 'The arbiter must be independent of the client and freelancer' });
+      }
+      if (!sameAddress(arbiter_address, participants.arbiterAddress)) {
+        if (!PRE_ESCROW_STATUSES.includes(currentStatus)) {
+          return res.status(409).json({ error: `arbiter cannot be changed while project is '${currentStatus}'` });
+        }
+        const arbiterId = await resolveUserId(arbiter_address, 'arbiter');
+        if (!arbiterId) {
+          return res.status(400).json({ error: 'Arbiter address is not a registered user' });
+        }
+        updatePayload.arbiter_id = arbiterId;
+      }
+    }
+
+    // --- Status state machine -----------------------------------------------------------------
+    if (status !== undefined) {
+      if (!canSetProjectStatus(status, currentStatus, roles, platformArbiter)) {
+        return deny(`your role (${roles.join(', ') || 'none'}) may not set project status to '${status}'`);
+      }
+      if (status !== currentStatus) {
+        if (!PROJECT_STATUS_TRANSITIONS[currentStatus]?.includes(status)) {
+          return res.status(409).json({
+            error: `Illegal project status transition: '${currentStatus}' -> '${status}'`,
+            allowed: PROJECT_STATUS_TRANSITIONS[currentStatus] || [],
+          });
+        }
+        updatePayload.status = status;
+      }
+    }
+
+    if (Object.keys(updatePayload).length === 0) {
+      return res.json({ message: 'Project already up to date', project });
+    }
+
+    // Guard against concurrent writers: only apply if the row is still in the status we validated against.
+    let query = supabase.from('projects').update(updatePayload).eq('id', id);
+    query = project.status ? query.eq('status', project.status) : query.is('status', null);
+    const { data: updated, error } = await query.select('*').maybeSingle();
 
     if (error) {
       logger.error(`Error updating project ${id}:`, error);
       return res.status(500).json({ error: 'Failed to update project' });
     }
+    if (!updated) {
+      return res.status(409).json({ error: 'Project was modified concurrently; reload and retry' });
+    }
 
+    logger.info(`Project ${id} updated by ${actor} (${roles.join(', ') || 'platform arbiter'}): ${Object.keys(updatePayload).join(', ')}`);
     return res.json({ message: 'Project updated successfully', project: updated });
   } catch (err: any) {
     logger.error('Unexpected error updating project:', err);

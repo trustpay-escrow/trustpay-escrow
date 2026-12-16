@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
 import {
@@ -7,9 +7,104 @@ import {
   requestRevisionSchema,
 } from '../../shared/utils/validators.js';
 import { createNotification } from '../notifications/notification.service.js';
+import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
+import {
+  auditDenied,
+  getProjectParticipants,
+  getProjectRoles,
+  ProjectParticipantsInfo,
+  ProjectRole,
+} from '../../shared/utils/projectAccess.js';
 
-export const createMilestone = async (req: Request, res: Response): Promise<any> => {
+export type MilestoneStatus = 'pending' | 'submitted' | 'in_revision' | 'approved' | 'disputed';
+
+/**
+ * Milestone FSM (#343): for every target status, which project roles may request it and
+ * from which current statuses. `pending` is the initial state only and can never be re-entered.
+ */
+export const MILESTONE_TRANSITIONS: Record<MilestoneStatus, { roles: ProjectRole[]; from: MilestoneStatus[] }> = {
+  pending: { roles: [], from: [] },
+  submitted: { roles: ['freelancer'], from: ['pending', 'in_revision'] },
+  approved: { roles: ['client'], from: ['submitted'] },
+  in_revision: { roles: ['client'], from: ['submitted'] },
+  disputed: { roles: ['client', 'freelancer'], from: ['pending', 'submitted', 'in_revision'] },
+};
+
+const AUTO_RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface MilestoneContext {
+  milestone: any;
+  participants: ProjectParticipantsInfo;
+  roles: ProjectRole[];
+}
+
+/** Loads a milestone plus its parent project's participants and the caller's roles on it. */
+async function loadMilestoneContext(milestoneId: string, actor: string): Promise<MilestoneContext | null> {
+  const { data: milestone, error } = await supabase
+    .from('milestones')
+    .select('*')
+    .eq('id', milestoneId)
+    .maybeSingle();
+
+  if (error || !milestone) return null;
+
+  const participants = await getProjectParticipants(milestone.project_id);
+  if (!participants) return null;
+
+  return { milestone, participants, roles: getProjectRoles(actor, participants) };
+}
+
+function projectSummary(participants: ProjectParticipantsInfo) {
+  const { project, clientAddress, freelancerAddress } = participants;
+  return {
+    id: project.id,
+    title: project.title,
+    client_id: project.client_id,
+    freelancer_id: project.freelancer_id,
+    client: clientAddress ? { stellar_address: clientAddress } : null,
+    freelancer: freelancerAddress ? { stellar_address: freelancerAddress } : null,
+  };
+}
+
+function remainingRevisions(milestone: any): number {
+  const limit = milestone.revision_limit ?? 2;
+  return milestone.revisions_remaining !== null && milestone.revisions_remaining !== undefined
+    ? milestone.revisions_remaining
+    : limit;
+}
+
+/**
+ * Applies an update only if the milestone is still in `expectedStatus`, so two concurrent
+ * transitions cannot both succeed. Returns null when the row changed underneath us.
+ */
+async function conditionalMilestoneUpdate(id: string, expectedStatus: string, payload: Record<string, any>) {
+  return supabase
+    .from('milestones')
+    .update(payload)
+    .eq('id', id)
+    .eq('status', expectedStatus)
+    .select('*')
+    .maybeSingle();
+}
+
+function getActor(req: AuthenticatedRequest, res: Response): string | null {
+  const actor = req.user?.stellar_address;
+  if (!actor) {
+    res.status(401).json({ error: 'Authentication required' });
+    return null;
+  }
+  return actor;
+}
+
+/**
+ * POST /api/milestones
+ * Only the parent project's client may define milestones.
+ */
+export const createMilestone = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
+    const actor = getActor(req, res);
+    if (!actor) return;
+
     const { projectId, milestones } = req.body;
 
     if (!projectId) {
@@ -25,6 +120,16 @@ export const createMilestone = async (req: Request, res: Response): Promise<any>
         error: `Validation failed: ${errorMessages}`,
         details: validationResult.error.issues
       });
+    }
+
+    const participants = await getProjectParticipants(String(projectId));
+    if (!participants) {
+      return res.status(404).json({ error: 'Project not found' });
+    }
+
+    if (!getProjectRoles(actor, participants).includes('client')) {
+      auditDenied({ action: 'milestone.create', actor, resource: 'project', resourceId: String(projectId), reason: 'caller is not the project client' });
+      return res.status(403).json({ error: 'Forbidden: only the project client may create milestones' });
     }
 
     const milestonesToInsert = validationResult.data.map((m) => ({
@@ -56,10 +161,17 @@ export const createMilestone = async (req: Request, res: Response): Promise<any>
   }
 };
 
-export const updateMilestoneStatus = async (req: Request, res: Response): Promise<any> => {
+/**
+ * PATCH /api/milestones/:id/status
+ * Enforces per-role permissions and the milestone FSM. The acting address is always the
+ * authenticated wallet; any `actor_address` in the body is ignored.
+ */
+export const updateMilestoneStatus = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
-    const { id } = req.params;
+    const actor = getActor(req, res);
+    if (!actor) return;
 
+    const id = String(req.params.id || '');
     if (!id) {
       return res.status(400).json({ error: 'Milestone ID is required' });
     }
@@ -74,85 +186,89 @@ export const updateMilestoneStatus = async (req: Request, res: Response): Promis
 
     const {
       status,
-      actor_address,
       deliverable_hash,
       deliverable_url,
       deliverable_notes,
       revision_note,
     } = validation.data;
 
+    const ctx = await loadMilestoneContext(id, actor);
+    if (!ctx) {
+      return res.status(404).json({ error: 'Milestone not found' });
+    }
+    const { milestone, participants, roles } = ctx;
+    const rule = MILESTONE_TRANSITIONS[status as MilestoneStatus];
+
+    if (!rule.roles.some((r) => roles.includes(r))) {
+      auditDenied({
+        action: `milestone.status.${status}`,
+        actor,
+        resource: 'milestone',
+        resourceId: id,
+        reason: `role(s) [${roles.join(', ') || 'none'}] may not set '${status}'`,
+      });
+      return res.status(403).json({
+        error: rule.roles.length
+          ? `Forbidden: only the project ${rule.roles.join(' or ')} may mark a milestone '${status}'`
+          : `Forbidden: milestones cannot be moved back to '${status}'`,
+      });
+    }
+
+    const currentStatus = milestone.status as MilestoneStatus;
+    if (!rule.from.includes(currentStatus)) {
+      return res.status(409).json({
+        error: `Illegal milestone status transition: '${currentStatus}' -> '${status}'`,
+        allowed_from: rule.from,
+      });
+    }
+
     const updatePayload: Record<string, any> = { status };
     if (status === 'submitted') {
       const now = new Date();
-      const autoReleaseDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       updatePayload.submitted_at = now.toISOString();
-      updatePayload.auto_release_at = autoReleaseDate.toISOString();
+      updatePayload.auto_release_at = new Date(now.getTime() + AUTO_RELEASE_WINDOW_MS).toISOString();
       if (deliverable_hash) updatePayload.deliverable_hash = deliverable_hash;
       if (deliverable_url) updatePayload.deliverable_url = deliverable_url;
       if (deliverable_notes) updatePayload.deliverable_notes = deliverable_notes;
     } else if (status === 'in_revision') {
+      // Same revision budget as POST /:id/request-revision, so this path cannot bypass the limit.
+      const remaining = remainingRevisions(milestone);
+      if (remaining <= 0) {
+        return res.status(409).json({
+          error: 'Revision limit exhausted. No further revisions permitted for this milestone.',
+        });
+      }
+      updatePayload.revisions_remaining = remaining - 1;
       updatePayload.submitted_at = null;
       updatePayload.auto_release_at = null;
       if (revision_note) updatePayload.revision_note = revision_note;
+    } else if (status === 'approved' || status === 'disputed') {
+      // Freeze the auto-release timer once the client has acted or a dispute is open.
+      updatePayload.auto_release_at = null;
     }
 
-    const { data: updated, error } = await supabase
-      .from('milestones')
-      .update(updatePayload)
-      .eq('id', id)
-      .select('*')
-      .single();
+    const { data: updated, error } = await conditionalMilestoneUpdate(id, currentStatus, updatePayload);
 
     if (error) {
       logger.error(`Error updating milestone ${id}:`, error);
       return res.status(500).json({ error: 'Failed to update milestone status' });
     }
-
-    let enrichedProject: any = null;
-    if (updated?.project_id) {
-      const { data: proj } = await supabase
-        .from('projects')
-        .select('id, title, client_id, freelancer_id')
-        .eq('id', updated.project_id)
-        .single();
-
-      if (proj) {
-        const userIds = [proj.client_id, proj.freelancer_id].filter(Boolean);
-        let usersMap: Record<string, string> = {};
-        if (userIds.length > 0) {
-          const { data: users } = await supabase
-            .from('users')
-            .select('id, stellar_address')
-            .in('id', userIds);
-          if (users) {
-            for (const u of users) {
-              usersMap[u.id] = u.stellar_address;
-            }
-          }
-        }
-        enrichedProject = {
-          ...proj,
-          client: proj.client_id ? { stellar_address: usersMap[proj.client_id] } : null,
-          freelancer: proj.freelancer_id ? { stellar_address: usersMap[proj.freelancer_id] } : null,
-        };
-      }
+    if (!updated) {
+      return res.status(409).json({ error: 'Milestone status changed concurrently; reload and retry' });
     }
 
-    const milestoneWithProject = {
-      ...updated,
-      projects: enrichedProject,
-    };
+    const enrichedProject = projectSummary(participants);
+    const milestoneWithProject = { ...updated, projects: enrichedProject };
 
     (async () => {
       try {
-        const projectTitle = milestoneWithProject?.projects?.title || 'Project';
-        const clientAddress = milestoneWithProject?.projects?.client?.stellar_address;
-        const freelancerAddress = milestoneWithProject?.projects?.freelancer?.stellar_address;
+        const projectTitle = enrichedProject.title || 'Project';
+        const { clientAddress, freelancerAddress } = participants;
 
         if (status === 'submitted' && clientAddress) {
           await createNotification({
             recipient_address: clientAddress,
-            sender_address: actor_address || freelancerAddress,
+            sender_address: actor,
             project_id: updated.project_id,
             type: 'milestone_submitted',
             title: 'Milestone Submitted for Review',
@@ -162,7 +278,7 @@ export const updateMilestoneStatus = async (req: Request, res: Response): Promis
         } else if (status === 'in_revision' && freelancerAddress) {
           await createNotification({
             recipient_address: freelancerAddress,
-            sender_address: actor_address || clientAddress,
+            sender_address: actor,
             project_id: updated.project_id,
             type: 'revision_requested',
             title: 'Revision Requested on Milestone 🔄',
@@ -172,7 +288,7 @@ export const updateMilestoneStatus = async (req: Request, res: Response): Promis
         } else if (status === 'approved' && freelancerAddress) {
           await createNotification({
             recipient_address: freelancerAddress,
-            sender_address: actor_address || clientAddress,
+            sender_address: actor,
             project_id: updated.project_id,
             type: 'milestone_approved',
             title: 'Milestone Approved! 💰',
@@ -192,10 +308,16 @@ export const updateMilestoneStatus = async (req: Request, res: Response): Promis
   }
 };
 
-export const requestRevision = async (req: Request, res: Response): Promise<any> => {
+/**
+ * POST /api/milestones/:id/request-revision
+ * Only the project client may request a revision, and only on a submitted milestone.
+ */
+export const requestRevision = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
-    const { id } = req.params;
+    const actor = getActor(req, res);
+    if (!actor) return;
 
+    const id = String(req.params.id || '');
     if (!id) {
       return res.status(400).json({ error: 'Milestone ID is required' });
     }
@@ -208,99 +330,70 @@ export const requestRevision = async (req: Request, res: Response): Promise<any>
       });
     }
 
-    const { revision_note, revision_checklist, revision_attachments, actor_address } =
-      validation.data;
+    const { revision_note, revision_checklist, revision_attachments } = validation.data;
 
-    const { data: milestone, error: fetchErr } = await supabase
-      .from('milestones')
-      .select('*, projects:project_id(id, title, client_id, freelancer_id)')
-      .eq('id', id)
-      .single();
-
-    if (fetchErr || !milestone) {
+    const ctx = await loadMilestoneContext(id, actor);
+    if (!ctx) {
       return res.status(404).json({ error: 'Milestone not found' });
+    }
+    const { milestone, participants, roles } = ctx;
+
+    if (!roles.includes('client')) {
+      auditDenied({ action: 'milestone.request_revision', actor, resource: 'milestone', resourceId: id, reason: 'caller is not the project client' });
+      return res.status(403).json({ error: 'Forbidden: only the project client may request a revision' });
     }
 
     if (milestone.status !== 'submitted') {
-      return res.status(400).json({
+      return res.status(409).json({
         error: `Cannot request revision for milestone in status '${milestone.status}'. Must be 'submitted'.`,
       });
     }
 
-    const currentLimit = milestone.revision_limit ?? 2;
-    const currentRemaining =
-      milestone.revisions_remaining !== null && milestone.revisions_remaining !== undefined
-        ? milestone.revisions_remaining
-        : currentLimit;
-
+    const currentRemaining = remainingRevisions(milestone);
     if (currentRemaining <= 0) {
-      return res.status(400).json({
+      return res.status(409).json({
         error: 'Revision limit exhausted. No further revisions permitted for this milestone.',
       });
     }
 
     const newRemaining = currentRemaining - 1;
 
-    const { data: updated, error: updateErr } = await supabase
-      .from('milestones')
-      .update({
-        status: 'in_revision',
-        revisions_remaining: newRemaining,
-        revision_note,
-        ...(revision_checklist ? { revision_checklist } : {}),
-        ...(revision_attachments ? { revision_attachments } : {}),
-        submitted_at: null,
-        auto_release_at: null,
-      })
-      .eq('id', id)
-      .select('*')
-      .single();
+    const { data: updated, error: updateErr } = await conditionalMilestoneUpdate(id, 'submitted', {
+      status: 'in_revision',
+      revisions_remaining: newRemaining,
+      revision_note,
+      ...(revision_checklist ? { revision_checklist } : {}),
+      ...(revision_attachments ? { revision_attachments } : {}),
+      submitted_at: null,
+      auto_release_at: null,
+    });
 
     if (updateErr) {
       logger.error(`Error updating revision on milestone ${id}:`, updateErr);
       return res.status(500).json({ error: 'Failed to record revision' });
     }
+    if (!updated) {
+      return res.status(409).json({ error: 'Milestone status changed concurrently; reload and retry' });
+    }
 
-    // Trigger notification
-    (async () => {
-      try {
-        let freelancerAddress = null;
-        let clientAddress = null;
-        const project = milestone.projects;
-        if (project) {
-          const userIds = [project.client_id, project.freelancer_id].filter(Boolean);
-          if (userIds.length > 0) {
-            const { data: users } = await supabase
-              .from('users')
-              .select('id, stellar_address')
-              .in('id', userIds);
-            const userMap = Object.fromEntries(users?.map((u: any) => [u.id, u.stellar_address]) || []);
-            freelancerAddress = project.freelancer_id ? userMap[project.freelancer_id] : null;
-            clientAddress = project.client_id ? userMap[project.client_id] : null;
-          }
-        }
-
-        if (freelancerAddress) {
-          await createNotification({
-            recipient_address: freelancerAddress,
-            sender_address: actor_address || clientAddress,
-            project_id: milestone.project_id,
-            type: 'revision_requested',
-            title: 'Revision Requested on Milestone 🔄',
-            message: `A formal revision was requested for '${milestone.title}'. Revisions remaining: ${newRemaining}. Note: ${revision_note}`,
-            link: `/projects?id=${milestone.project_id}`,
-          });
-        }
-      } catch (notifyErr) {
-        logger.error('Error sending revision notification:', notifyErr);
-      }
-    })();
+    const freelancerAddress = participants.freelancerAddress;
+    if (freelancerAddress) {
+      createNotification({
+        recipient_address: freelancerAddress,
+        sender_address: actor,
+        project_id: milestone.project_id,
+        type: 'revision_requested',
+        title: 'Revision Requested on Milestone 🔄',
+        message: `A formal revision was requested for '${milestone.title}'. Revisions remaining: ${newRemaining}. Note: ${revision_note}`,
+        link: `/projects?id=${milestone.project_id}`,
+      }).catch((notifyErr) => logger.error('Error sending revision notification:', notifyErr));
+    }
 
     return res.json({
       message: 'Revision requested successfully',
       milestone: {
         ...updated,
-        projects: milestone.projects,
+        projects: projectSummary(participants),
       },
     });
   } catch (err: any) {

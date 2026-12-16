@@ -4,76 +4,16 @@ import { logger } from '../../shared/utils/logger.js';
 import { createNotification } from '../notifications/notification.service.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
 import { realtimeService } from '../../services/realtime.service.js';
+import {
+  getProjectParticipants,
+  isUserAuthorizedForProject,
+} from '../../shared/utils/projectAccess.js';
 
-export interface ProjectParticipantsInfo {
-  project: any;
-  clientAddress?: string;
-  freelancerAddress?: string;
-  arbiterAddress?: string;
-  participantAddresses: string[];
-}
-
-/**
- * Resolves the participants (client, freelancer, arbiter) for a given project ID.
- */
-export async function getProjectParticipants(projectId: string): Promise<ProjectParticipantsInfo | null> {
-  const { data: project, error: pError } = await supabase
-    .from('projects')
-    .select('id, title, client_id, freelancer_id, arbiter_id')
-    .eq('id', projectId)
-    .maybeSingle();
-
-  if (pError || !project) {
-    return null;
-  }
-
-  const userIds = [project.client_id, project.freelancer_id, project.arbiter_id].filter(Boolean);
-  let clientAddress: string | undefined;
-  let freelancerAddress: string | undefined;
-  let arbiterAddress: string | undefined;
-  const participantAddresses: string[] = [];
-
-  if (userIds.length > 0) {
-    const { data: users, error: uError } = await supabase
-      .from('users')
-      .select('id, stellar_address')
-      .in('id', userIds);
-
-    if (!uError && users) {
-      const userMap = new Map(users.map((u) => [u.id, u.stellar_address]));
-      clientAddress = project.client_id ? userMap.get(project.client_id) : undefined;
-      freelancerAddress = project.freelancer_id ? userMap.get(project.freelancer_id) : undefined;
-      arbiterAddress = project.arbiter_id ? userMap.get(project.arbiter_id) : undefined;
-
-      if (clientAddress) participantAddresses.push(clientAddress.toUpperCase());
-      if (freelancerAddress) participantAddresses.push(freelancerAddress.toUpperCase());
-      if (arbiterAddress) participantAddresses.push(arbiterAddress.toUpperCase());
-    }
-  }
-
-  return {
-    project,
-    clientAddress,
-    freelancerAddress,
-    arbiterAddress,
-    participantAddresses,
-  };
-}
-
-export function isUserAuthorizedForProject(
-  userAddress: string,
-  userRole: string | undefined,
-  participants: ProjectParticipantsInfo
-): boolean {
-  const normalizedUser = userAddress.toUpperCase();
-  if (participants.participantAddresses.includes(normalizedUser)) {
-    return true;
-  }
-  if (userRole === 'arbiter' || userRole === 'admin') {
-    return true;
-  }
-  return false;
-}
+export {
+  getProjectParticipants,
+  isUserAuthorizedForProject,
+} from '../../shared/utils/projectAccess.js';
+export type { ProjectParticipantsInfo } from '../../shared/utils/projectAccess.js';
 
 /**
  * GET /api/projects/:projectId/messages

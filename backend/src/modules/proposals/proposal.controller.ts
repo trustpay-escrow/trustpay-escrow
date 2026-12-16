@@ -7,6 +7,8 @@ import {
   updateProposalStatusSchema,
 } from '../../shared/utils/validators.js';
 import { createNotification } from '../notifications/notification.service.js';
+import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
+import { auditDenied, sameAddress } from '../../shared/utils/projectAccess.js';
 
 export const createProposal = async (req: Request, res: Response): Promise<any> => {
   try {
@@ -249,18 +251,97 @@ export const updateProposalStatus = async (req: Request, res: Response): Promise
   }
 };
 
+type NegotiationParty = 'client' | 'freelancer';
+
+interface StoredCounterOffer {
+  proposed_by: NegotiationParty;
+  proposed_by_address?: string;
+  milestones: Array<{ milestone_index: number; title?: string; amount: number; due_date?: string }>;
+  total: number;
+  note?: string;
+  created_at?: string;
+}
+
+interface MilestonePlan {
+  updates: Array<{ id: string; payload: Record<string, any> }>;
+  inserts: Array<Record<string, any>>;
+  deleteIds: string[];
+}
+
 /**
- * Two-way proposal counter-offer negotiation (#150).
+ * Reconciles accepted counter-offer terms against the project's draft milestones by
+ * milestone_index: matching indices are updated, new indices inserted, and dropped indices
+ * removed. Only still-pending milestones may be changed; anything in flight is a conflict.
+ */
+function planMilestoneReconciliation(
+  projectId: string,
+  existing: Array<{ id: string; milestone_index: number; status: string }>,
+  terms: StoredCounterOffer['milestones']
+): { plan?: MilestonePlan; conflict?: string } {
+  const byIndex = new Map(existing.map((m) => [m.milestone_index, m]));
+  const termIndices = new Set(terms.map((t) => t.milestone_index));
+  const plan: MilestonePlan = { updates: [], inserts: [], deleteIds: [] };
+
+  for (const term of [...terms].sort((a, b) => a.milestone_index - b.milestone_index)) {
+    const current = byIndex.get(term.milestone_index);
+    if (current) {
+      if (current.status !== 'pending') {
+        return { conflict: `Milestone #${term.milestone_index + 1} is already '${current.status}' and its terms cannot be renegotiated` };
+      }
+      const payload: Record<string, any> = { amount: term.amount };
+      if (term.title) payload.title = term.title;
+      if (term.due_date) payload.due_date = term.due_date;
+      plan.updates.push({ id: current.id, payload });
+    } else {
+      plan.inserts.push({
+        project_id: projectId,
+        milestone_index: term.milestone_index,
+        title: term.title || `Milestone ${term.milestone_index + 1}`,
+        description: '',
+        amount: term.amount,
+        due_date: term.due_date || null,
+        deliverable_type: 'Deliverable',
+        revision_limit: 0,
+        status: 'pending',
+      });
+    }
+  }
+
+  for (const m of existing) {
+    if (!termIndices.has(m.milestone_index)) {
+      if (m.status !== 'pending') {
+        return { conflict: `Milestone #${m.milestone_index + 1} is already '${m.status}' and cannot be removed by a counter-offer` };
+      }
+      plan.deleteIds.push(m.id);
+    }
+  }
+
+  return { plan };
+}
+
+/**
+ * Two-way proposal counter-offer negotiation (#150, hardened in #345).
  *
  * `counter` stores revised terms and notifies the other party, `accept` locks
  * the agreed terms into the project/milestones, and `decline` leaves the
  * original proposal untouched.
+ *
+ * Security invariants:
+ * - The actor is always `req.user.stellar_address`; `actor_address` in the body is ignored.
+ * - Only the project client and the proposal's freelancer may negotiate.
+ * - `accept` / `decline` must come from the party opposite the counter-offer's author.
+ * - Once the escrow is locked on-chain (`project_id_onchain` set), terms are frozen.
  */
-export const counterOfferProposal = async (req: Request, res: Response): Promise<any> => {
+export const counterOfferProposal = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id || '');
     if (!id) {
       return res.status(400).json({ error: 'Proposal ID is required' });
+    }
+
+    const actor = req.user?.stellar_address;
+    if (!actor) {
+      return res.status(401).json({ error: 'Authentication required' });
     }
 
     const validation = counterOfferSchema.safeParse(req.body);
@@ -271,11 +352,11 @@ export const counterOfferProposal = async (req: Request, res: Response): Promise
       });
     }
 
-    const { action, milestones, note, actor_address } = validation.data;
+    const { action, milestones, note } = validation.data;
 
     const { data: proposal, error: fetchError } = await supabase
       .from('proposals')
-      .select('*, projects:project_id(id, title, budget, client_id, freelancer_id)')
+      .select('*, projects:project_id(id, title, budget, client_id, freelancer_id, project_id_onchain)')
       .eq('id', id)
       .single();
 
@@ -284,41 +365,70 @@ export const counterOfferProposal = async (req: Request, res: Response): Promise
     }
 
     const project = proposal.projects as
-      | { id: string; title: string; budget: number; client_id: string | null; freelancer_id: string | null }
+      | {
+          id: string;
+          title: string;
+          budget: number;
+          client_id: string | null;
+          freelancer_id: string | null;
+          project_id_onchain: string | number | null;
+        }
       | null;
 
-    let clientAddress: string | null = null;
-    let freelancerAddress: string | null = proposal.freelancer_address || null;
-    if (project) {
-      const userIds = [project.client_id, project.freelancer_id].filter(Boolean);
-      if (userIds.length > 0) {
-        const { data: users } = await supabase
-          .from('users')
-          .select('id, stellar_address')
-          .in('id', userIds);
-        const addressById = Object.fromEntries(
-          (users || []).map((user: any) => [user.id, user.stellar_address])
-        );
-        clientAddress = project.client_id ? addressById[project.client_id] || null : null;
-        freelancerAddress = freelancerAddress || (project.freelancer_id ? addressById[project.freelancer_id] || null : null);
-      }
+    if (!project) {
+      return res.status(404).json({ error: 'Project for this proposal not found' });
     }
 
-    const actorIsClient = Boolean(
-      actor_address &&
-        clientAddress &&
-        actor_address.toLowerCase() === clientAddress.toLowerCase()
-    );
-    const proposedBy = actorIsClient ? 'client' : 'freelancer';
-    const projectTitle = project?.title || 'the project';
+    let clientAddress: string | null = null;
+    let assignedFreelancerAddress: string | null = null;
+    const userIds = [project.client_id, project.freelancer_id].filter(Boolean);
+    if (userIds.length > 0) {
+      const { data: users } = await supabase
+        .from('users')
+        .select('id, stellar_address')
+        .in('id', userIds);
+      const addressById = Object.fromEntries(
+        (users || []).map((user: any) => [user.id, user.stellar_address])
+      );
+      clientAddress = project.client_id ? addressById[project.client_id] || null : null;
+      assignedFreelancerAddress = project.freelancer_id ? addressById[project.freelancer_id] || null : null;
+    }
+    const freelancerAddress: string | null = proposal.freelancer_address || null;
+
+    let actorRole: NegotiationParty;
+    if (sameAddress(actor, clientAddress)) {
+      actorRole = 'client';
+    } else if (sameAddress(actor, freelancerAddress)) {
+      actorRole = 'freelancer';
+    } else {
+      auditDenied({ action: `proposal.counter_offer.${action}`, actor, resource: 'proposal', resourceId: id, reason: 'caller is neither the project client nor the proposal freelancer' });
+      return res.status(403).json({
+        error: 'Forbidden: only the project client or the proposing freelancer may negotiate this proposal',
+      });
+    }
+
+    const projectTitle = project.title || 'the project';
+    const escrowLocked = project.project_id_onchain !== null && project.project_id_onchain !== undefined;
+    const counterparty = actorRole === 'client' ? freelancerAddress : clientAddress;
+
+    if (proposal.status === 'accepted' || proposal.negotiation_status === 'accepted') {
+      return res.status(409).json({ error: 'This proposal has already been accepted; terms are final' });
+    }
+    if (assignedFreelancerAddress && !sameAddress(assignedFreelancerAddress, freelancerAddress)) {
+      return res.status(409).json({ error: 'The project is already assigned to another freelancer' });
+    }
 
     if (action === 'counter') {
+      if (escrowLocked) {
+        return res.status(409).json({ error: 'Escrow is already funded on-chain; terms can no longer be renegotiated' });
+      }
       if (!milestones || milestones.length === 0) {
         return res.status(400).json({ error: 'Counter-offer milestones are required' });
       }
 
-      const counterOffer = {
-        proposed_by: proposedBy,
+      const counterOffer: StoredCounterOffer = {
+        proposed_by: actorRole,
+        proposed_by_address: actor,
         milestones,
         total: Math.round(
           milestones.reduce((sum, milestone) => sum + Number(milestone.amount), 0) * 100
@@ -339,11 +449,10 @@ export const counterOfferProposal = async (req: Request, res: Response): Promise
         return res.status(500).json({ error: 'Failed to save counter-offer' });
       }
 
-      const recipient = proposedBy === 'client' ? freelancerAddress : clientAddress;
-      if (recipient) {
+      if (counterparty) {
         await createNotification({
-          recipient_address: recipient,
-          sender_address: actor_address,
+          recipient_address: counterparty,
+          sender_address: actor,
           project_id: proposal.project_id,
           type: 'counter_offer_received',
           title: 'Counter-Offer Received 🤝',
@@ -355,15 +464,42 @@ export const counterOfferProposal = async (req: Request, res: Response): Promise
       return res.json({ proposal: updated, message: 'Counter-offer sent' });
     }
 
-    const existingCounterOffer = proposal.counter_offer as
-      | { proposed_by: string; milestones: any[]; total: number }
-      | null;
+    // accept / decline both answer an outstanding counter-offer authored by the other party.
+    const existingCounterOffer = proposal.counter_offer as StoredCounterOffer | null;
+    if (!existingCounterOffer || proposal.negotiation_status !== 'countered') {
+      return res.status(400).json({ error: `There is no pending counter-offer to ${action}` });
+    }
+    if (existingCounterOffer.proposed_by === actorRole) {
+      auditDenied({ action: `proposal.counter_offer.${action}`, actor, resource: 'proposal', resourceId: id, reason: 'attempted to answer own counter-offer' });
+      return res.status(403).json({
+        error: `Forbidden: you cannot ${action} your own counter-offer; the other party must respond`,
+      });
+    }
 
     if (action === 'accept') {
-      if (!existingCounterOffer) {
-        return res.status(400).json({ error: 'There is no counter-offer to accept' });
+      if (escrowLocked) {
+        return res.status(409).json({ error: 'Escrow is already funded on-chain; project budget and milestones are locked' });
       }
 
+      const { data: existingMilestones, error: msError } = await supabase
+        .from('milestones')
+        .select('id, milestone_index, status')
+        .eq('project_id', project.id);
+      if (msError) {
+        logger.error(`Error loading milestones for project ${project.id}:`, msError);
+        return res.status(500).json({ error: 'Failed to load project milestones' });
+      }
+
+      const { plan, conflict } = planMilestoneReconciliation(
+        project.id,
+        existingMilestones || [],
+        existingCounterOffer.milestones || []
+      );
+      if (conflict || !plan) {
+        return res.status(409).json({ error: conflict });
+      }
+
+      // Conditional on still being 'countered' so a double-submit cannot apply terms twice.
       const { data: updated, error: updateError } = await supabase
         .from('proposals')
         .update({
@@ -372,61 +508,65 @@ export const counterOfferProposal = async (req: Request, res: Response): Promise
           counter_offer: null,
         })
         .eq('id', id)
+        .eq('negotiation_status', 'countered')
         .select('*')
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         logger.error(`Error accepting counter-offer for proposal ${id}:`, updateError);
         return res.status(500).json({ error: 'Failed to accept counter-offer' });
       }
-
-      if (project) {
-        let freelancerUserId = project.freelancer_id;
-        if (!freelancerUserId && proposal.freelancer_address) {
-          const { data: existingUser } = await supabase
-            .from('users')
-            .select('id')
-            .eq('stellar_address', proposal.freelancer_address)
-            .maybeSingle();
-          freelancerUserId = existingUser?.id || null;
-          if (!freelancerUserId) {
-            const { data: newUser } = await supabase
-              .from('users')
-              .insert([{ stellar_address: proposal.freelancer_address, role: 'freelancer' }])
-              .select('id')
-              .single();
-            freelancerUserId = newUser?.id || null;
-          }
-        }
-
-        const projectUpdate: Record<string, any> = {
-          budget: existingCounterOffer.total,
-          status: 'in_progress',
-        };
-        if (freelancerUserId) projectUpdate.freelancer_id = freelancerUserId;
-
-        await supabase.from('projects').update(projectUpdate).eq('id', project.id);
-
-        await Promise.all(
-          existingCounterOffer.milestones.map((term: any) => {
-            const milestoneUpdate: Record<string, any> = { amount: term.amount };
-            if (term.title) milestoneUpdate.title = term.title;
-            if (term.due_date) milestoneUpdate.due_date = term.due_date;
-            return supabase
-              .from('milestones')
-              .update(milestoneUpdate)
-              .eq('project_id', project.id)
-              .eq('milestone_index', term.milestone_index);
-          })
-        );
+      if (!updated) {
+        return res.status(409).json({ error: 'Counter-offer was already answered' });
       }
 
-      const recipient =
-        existingCounterOffer.proposed_by === 'client' ? clientAddress : freelancerAddress;
-      if (recipient) {
+      let freelancerUserId = project.freelancer_id;
+      if (!freelancerUserId && freelancerAddress) {
+        const { data: existingUser } = await supabase
+          .from('users')
+          .select('id')
+          .eq('stellar_address', freelancerAddress)
+          .maybeSingle();
+        freelancerUserId = existingUser?.id || null;
+        if (!freelancerUserId) {
+          const { data: newUser } = await supabase
+            .from('users')
+            .insert([{ stellar_address: freelancerAddress, role: 'freelancer' }])
+            .select('id')
+            .single();
+          freelancerUserId = newUser?.id || null;
+        }
+      }
+
+      const projectUpdate: Record<string, any> = {
+        budget: existingCounterOffer.total,
+        status: 'in_progress',
+      };
+      if (freelancerUserId) projectUpdate.freelancer_id = freelancerUserId;
+
+      // Re-check the escrow lock atomically in the write itself.
+      await supabase
+        .from('projects')
+        .update(projectUpdate)
+        .eq('id', project.id)
+        .is('project_id_onchain', null);
+
+      if (plan.deleteIds.length > 0) {
+        await supabase.from('milestones').delete().in('id', plan.deleteIds).eq('status', 'pending');
+      }
+      await Promise.all(
+        plan.updates.map(({ id: milestoneId, payload }) =>
+          supabase.from('milestones').update(payload).eq('id', milestoneId).eq('status', 'pending')
+        )
+      );
+      if (plan.inserts.length > 0) {
+        await supabase.from('milestones').insert(plan.inserts);
+      }
+
+      if (counterparty) {
         await createNotification({
-          recipient_address: recipient,
-          sender_address: actor_address,
+          recipient_address: counterparty,
+          sender_address: actor,
           project_id: proposal.project_id,
           type: 'counter_offer_accepted',
           title: 'Counter-Offer Accepted 🎉',
@@ -443,21 +583,22 @@ export const counterOfferProposal = async (req: Request, res: Response): Promise
       .from('proposals')
       .update({ negotiation_status: 'declined' })
       .eq('id', id)
+      .eq('negotiation_status', 'countered')
       .select('*')
-      .single();
+      .maybeSingle();
 
     if (declineError) {
       logger.error(`Error declining counter-offer for proposal ${id}:`, declineError);
       return res.status(500).json({ error: 'Failed to decline counter-offer' });
     }
+    if (!updated) {
+      return res.status(409).json({ error: 'Counter-offer was already answered' });
+    }
 
-    const declineRecipient = existingCounterOffer?.proposed_by === 'client'
-      ? clientAddress
-      : freelancerAddress;
-    if (declineRecipient) {
+    if (counterparty) {
       await createNotification({
-        recipient_address: declineRecipient,
-        sender_address: actor_address,
+        recipient_address: counterparty,
+        sender_address: actor,
         project_id: proposal.project_id,
         type: 'counter_offer_declined',
         title: 'Counter-Offer Declined',

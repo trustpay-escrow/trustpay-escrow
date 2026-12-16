@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
-import { Keypair, Networks, Transaction } from '@stellar/stellar-sdk';
+import { Keypair, Networks, Transaction, WebAuth } from '@stellar/stellar-sdk';
 import jwt from 'jsonwebtoken';
 import { app } from '../app.js';
 import { env } from '../config/env.js';
@@ -197,6 +197,122 @@ describe('Stellar SEP-0010 Cryptographic Web Authentication', () => {
       const res = await request(app).get('/api/projects/123/messages');
       expect(res.status).toBe(401);
       expect(res.body.error).toContain('Authentication required');
+    });
+  });
+
+  describe('SEP-0010 challenge replay protection (#346)', () => {
+    const replayKeypair = Keypair.random();
+    const replayAddress = replayKeypair.publicKey();
+
+    async function signedChallenge(kp: Keypair = replayKeypair): Promise<string> {
+      const challengeRes = await request(app).get(`/api/auth/challenge?account=${kp.publicKey()}`);
+      const tx = new Transaction(challengeRes.body.transaction, env.stellarNetworkPassphrase);
+      tx.sign(kp);
+      return tx.toXDR();
+    }
+
+    function mockUsersTable(opts: { existing: boolean }) {
+      let inserted: any = null;
+      const builder: any = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        insert: vi.fn((rows: any[]) => {
+          inserted = { id: 'new-user-id', ...rows[0] };
+          return builder;
+        }),
+        single: vi.fn(async () => {
+          if (inserted) return { data: inserted, error: null };
+          if (opts.existing) {
+            return { data: { id: 'u1', stellar_address: replayAddress, role: 'user' }, error: null };
+          }
+          return { data: null, error: { code: 'PGRST116', message: 'no rows' } };
+        }),
+      };
+      vi.spyOn(supabase, 'from').mockReturnValue(builder);
+      return builder;
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('accepts a signed challenge once (200) and rejects an immediate replay (401)', async () => {
+      const signedXdr = await signedChallenge();
+      mockUsersTable({ existing: true });
+
+      const first = await request(app).post('/api/auth/verify').send({ transaction: signedXdr });
+      expect(first.status).toBe(200);
+      expect(first.body).toHaveProperty('token');
+
+      const replay = await request(app).post('/api/auth/verify').send({ transaction: signedXdr });
+      expect(replay.status).toBe(401);
+      expect(replay.body.error).toContain('Replay detected');
+      expect(replay.body).not.toHaveProperty('token');
+    });
+
+    it('rejects concurrent submissions of the same signed challenge except one', async () => {
+      const signedXdr = await signedChallenge();
+      mockUsersTable({ existing: true });
+
+      const results = await Promise.all(
+        [1, 2, 3].map(() => request(app).post('/api/auth/verify').send({ transaction: signedXdr }))
+      );
+      expect(results.map((r) => r.status).sort()).toEqual([200, 401, 401]);
+    });
+
+    it('allows exactly one registration follow-up with email, then rejects replays', async () => {
+      const signedXdr = await signedChallenge();
+      mockUsersTable({ existing: false });
+
+      const needsEmail = await request(app).post('/api/auth/verify').send({ transaction: signedXdr });
+      expect(needsEmail.status).toBe(403);
+      expect(needsEmail.body.requiresRegistration).toBe(true);
+
+      const replayNoEmail = await request(app).post('/api/auth/verify').send({ transaction: signedXdr });
+      expect(replayNoEmail.status).toBe(401);
+      expect(replayNoEmail.body.error).toContain('Replay detected');
+
+      const register = await request(app)
+        .post('/api/auth/verify')
+        .send({ transaction: signedXdr, email: 'new@example.com' });
+      expect(register.status).toBe(201);
+      expect(register.body).toHaveProperty('token');
+
+      const replayRegister = await request(app)
+        .post('/api/auth/verify')
+        .send({ transaction: signedXdr, email: 'new@example.com' });
+      expect(replayRegister.status).toBe(401);
+      expect(replayRegister.body.error).toContain('Replay detected');
+    });
+
+    it('rejects a validly signed challenge that this server never issued', async () => {
+      const forgedXdr = WebAuth.buildChallengeTx(
+        serverKeypair,
+        replayAddress,
+        env.stellarHomeDomain,
+        300,
+        env.stellarNetworkPassphrase,
+        env.stellarHomeDomain
+      );
+      const tx = new Transaction(forgedXdr, env.stellarNetworkPassphrase);
+      tx.sign(replayKeypair);
+      mockUsersTable({ existing: true });
+
+      const res = await request(app).post('/api/auth/verify').send({ transaction: tx.toXDR() });
+      expect(res.status).toBe(401);
+      expect(res.body.error).toContain('not recognized');
+    });
+
+    it('does not consume the challenge when the signature is invalid', async () => {
+      const challengeRes = await request(app).get(`/api/auth/challenge?account=${replayAddress}`);
+      const badTx = new Transaction(challengeRes.body.transaction, env.stellarNetworkPassphrase);
+      badTx.sign(Keypair.random());
+      const bad = await request(app).post('/api/auth/verify').send({ transaction: badTx.toXDR() });
+      expect(bad.status).toBe(401);
+
+      const goodTx = new Transaction(challengeRes.body.transaction, env.stellarNetworkPassphrase);
+      goodTx.sign(replayKeypair);
+      mockUsersTable({ existing: true });
+      const good = await request(app).post('/api/auth/verify').send({ transaction: goodTx.toXDR() });
+      expect(good.status).toBe(200);
     });
   });
 });

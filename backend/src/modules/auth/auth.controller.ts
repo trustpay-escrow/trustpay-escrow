@@ -1,11 +1,30 @@
 import { Request, Response } from 'express';
-import { WebAuth, StrKey } from '@stellar/stellar-sdk';
+import { WebAuth, StrKey, Transaction } from '@stellar/stellar-sdk';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env.js';
 import { serverKeypair } from '../../config/stellar.js';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
+import { CHALLENGE_TTL_SECONDS, recordIssuedChallenge, transitionChallenge } from './challengeStore.js';
+
+/** Transaction hash of a challenge: identical for the issued XDR and the client-signed XDR. */
+function challengeDigest(tx: { hash(): Uint8Array }): string {
+  return Buffer.from(tx.hash()).toString('hex');
+}
+
+function rejectReplay(res: Response, clientAccount: string, previous: string | null) {
+  if (previous === null) {
+    logger.warn(`SEP-0010 challenge for ${clientAccount} was not issued by this server or has expired`);
+    return res.status(401).json({
+      error: 'Authentication challenge not recognized or expired. Please request a new challenge.',
+    });
+  }
+  logger.warn(`[AUDIT] SEP-0010 replay detected for ${clientAccount} (challenge state: ${previous})`, { audit: true });
+  return res.status(401).json({
+    error: 'Replay detected: this signed challenge has already been used. Please request a new challenge.',
+  });
+}
 
 /**
  * 1. GET /api/auth/challenge?account=G...
@@ -27,7 +46,7 @@ export const getChallenge = async (req: Request, res: Response) => {
 
     const homeDomain = env.stellarHomeDomain;
     const networkPassphrase = env.stellarNetworkPassphrase;
-    const timeout = 300; // 5-minute timebound according to SEP-0010
+    const timeout = CHALLENGE_TTL_SECONDS; // 5-minute timebound according to SEP-0010
 
     const challengeXdr = WebAuth.buildChallengeTx(
       serverKeypair,
@@ -37,6 +56,9 @@ export const getChallenge = async (req: Request, res: Response) => {
       networkPassphrase,
       homeDomain
     );
+
+    // Record the digest so the signed challenge can be exchanged for a session exactly once (#346).
+    await recordIssuedChallenge(challengeDigest(new Transaction(challengeXdr, networkPassphrase)));
 
     logger.info(`Generated SEP-0010 challenge for client ${account}`);
 
@@ -68,6 +90,7 @@ export const verifyChallenge = async (req: Request, res: Response) => {
     const networkPassphrase = env.stellarNetworkPassphrase;
 
     let clientAccount: string;
+    let digest: string;
     try {
       const readResult = WebAuth.readChallengeTx(
         transaction,
@@ -77,6 +100,7 @@ export const verifyChallenge = async (req: Request, res: Response) => {
         homeDomain
       );
       clientAccount = readResult.clientAccountID;
+      digest = challengeDigest(readResult.tx);
     } catch (parseErr: any) {
       logger.warn(`SEP-0010 challenge parsing error: ${parseErr.message}`);
       return res.status(400).json({
@@ -126,6 +150,9 @@ export const verifyChallenge = async (req: Request, res: Response) => {
     }
 
     if (existingUser) {
+      const consumed = await transitionChallenge(digest, ['pending', 'registration'], 'consumed');
+      if (!consumed.swapped) return rejectReplay(res, clientAccount, consumed.previous);
+
       const token = jwt.sign(
         {
           sub: clientAccount,
@@ -158,12 +185,19 @@ export const verifyChallenge = async (req: Request, res: Response) => {
 
     // New user registration
     if (!email) {
+      // Allow exactly one follow-up submission of this same XDR carrying the registration email.
+      const parked = await transitionChallenge(digest, ['pending'], 'registration');
+      if (!parked.swapped) return rejectReplay(res, clientAccount, parked.previous);
+
       return res.status(403).json({
         requiresRegistration: true,
         verified_address: clientAccount,
         message: 'Signature verified! Please provide an email address to complete registration.',
       });
     }
+
+    const consumed = await transitionChallenge(digest, ['pending', 'registration'], 'consumed');
+    if (!consumed.swapped) return rejectReplay(res, clientAccount, consumed.previous);
 
     const { data: newUser, error: insertError } = await supabase
       .from('users')

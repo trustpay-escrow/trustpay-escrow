@@ -50,6 +50,25 @@ if (env.redisUrl) {
   logger.info('[Redis] No REDIS_URL provided. In-memory cache bypass enabled.');
 }
 
+// KEYS[1] = key, ARGV[1] = new value, ARGV[2..n] = accepted current values.
+// Returns {1, previous} on swap, {0, current-or-empty-string} otherwise. Preserves the key's TTL.
+const COMPARE_AND_SWAP_SCRIPT = `
+local current = redis.call('GET', KEYS[1])
+if not current then return {0, ''} end
+for i = 2, #ARGV do
+  if current == ARGV[i] then
+    local ttl = redis.call('PTTL', KEYS[1])
+    if ttl > 0 then
+      redis.call('SET', KEYS[1], ARGV[1], 'PX', ttl)
+    else
+      redis.call('SET', KEYS[1], ARGV[1])
+    end
+    return {1, current}
+  end
+end
+return {0, current}
+`;
+
 export const redisCache = {
   isReady(): boolean {
     return isConnected && client !== null && client.status === 'ready';
@@ -111,6 +130,35 @@ export const redisCache = {
       });
     } catch (err: any) {
       logger.warn(`[Redis] delByPattern error for pattern ${pattern}: ${err.message}`);
+    }
+  },
+
+  /**
+   * Atomically moves `key` to `toValue` if its current value is one of `fromValues`, keeping the
+   * remaining TTL. Runs as a single Lua script so concurrent callers cannot both succeed.
+   *
+   * Returns `{ swapped, previous }` (previous is null when the key does not exist), or `undefined`
+   * when Redis is unavailable so callers can fall back to another store.
+   */
+  async compareAndSwap(
+    key: string,
+    fromValues: string[],
+    toValue: string
+  ): Promise<{ swapped: boolean; previous: string | null } | undefined> {
+    if (!this.isReady() || !client) return undefined;
+    try {
+      const result = (await client.eval(
+        COMPARE_AND_SWAP_SCRIPT,
+        1,
+        key,
+        toValue,
+        ...fromValues
+      )) as [number, string];
+      const [swapped, previous] = result;
+      return { swapped: swapped === 1, previous: previous === '' ? null : previous };
+    } catch (err: any) {
+      logger.warn(`[Redis] compareAndSwap error for key ${key}: ${err.message}`);
+      return undefined;
     }
   },
 

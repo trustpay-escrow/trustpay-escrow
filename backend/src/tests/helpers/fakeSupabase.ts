@@ -1,0 +1,156 @@
+import { randomUUID } from 'crypto';
+
+/**
+ * Minimal in-memory stand-in for the Supabase query builder used by the controllers.
+ * Supports select/insert/update/delete with eq/neq/in/is filters, single/maybeSingle,
+ * and simple `alias:fk(...)` embedded relations. Column projections are ignored (full rows
+ * are returned), which is sufficient for authorization and state-machine tests.
+ */
+
+type Row = Record<string, any>;
+type Filter = (row: Row) => boolean;
+
+const RELATION_RE = /(\w+):(\w+)\([^)]*\)/g;
+
+class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }> {
+  private filters: Filter[] = [];
+  private op: 'select' | 'insert' | 'update' | 'delete' = 'select';
+  private payload: any = null;
+  private columns = '*';
+  private mode: 'many' | 'single' | 'maybeSingle' = 'many';
+
+  constructor(private readonly db: FakeSupabase, private readonly table: string) {}
+
+  select(columns = '*') {
+    this.columns = columns;
+    return this;
+  }
+  insert(rows: Row | Row[]) {
+    this.op = 'insert';
+    this.payload = Array.isArray(rows) ? rows : [rows];
+    return this;
+  }
+  update(values: Row) {
+    this.op = 'update';
+    this.payload = values;
+    return this;
+  }
+  delete() {
+    this.op = 'delete';
+    return this;
+  }
+  eq(col: string, val: any) {
+    this.filters.push((r) => r[col] === val);
+    return this;
+  }
+  neq(col: string, val: any) {
+    this.filters.push((r) => r[col] !== val);
+    return this;
+  }
+  in(col: string, vals: any[]) {
+    this.filters.push((r) => vals.includes(r[col]));
+    return this;
+  }
+  is(col: string, val: any) {
+    this.filters.push((r) => (val === null ? r[col] === null || r[col] === undefined : r[col] === val));
+    return this;
+  }
+  order() {
+    return this;
+  }
+  range() {
+    return this;
+  }
+  limit() {
+    return this;
+  }
+  single() {
+    this.mode = 'single';
+    return this;
+  }
+  maybeSingle() {
+    this.mode = 'maybeSingle';
+    return this;
+  }
+
+  private embed(row: Row): Row {
+    const out = { ...row };
+    for (const [, alias, fk] of this.columns.matchAll(RELATION_RE)) {
+      const related = this.db.table(alias).find((r) => r.id === row[fk]);
+      out[alias] = related ? { ...related } : null;
+    }
+    return out;
+  }
+
+  private execute(): { data: any; error: any } {
+    const rows = this.db.table(this.table);
+    const match = (r: Row) => this.filters.every((f) => f(r));
+    let result: Row[];
+
+    switch (this.op) {
+      case 'insert': {
+        result = this.payload.map((r: Row) => ({ id: randomUUID(), ...r }));
+        rows.push(...result);
+        break;
+      }
+      case 'update': {
+        result = rows.filter(match);
+        result.forEach((r) => Object.assign(r, this.payload));
+        break;
+      }
+      case 'delete': {
+        result = rows.filter(match);
+        this.db.setTable(this.table, rows.filter((r) => !match(r)));
+        break;
+      }
+      default:
+        result = rows.filter(match);
+    }
+
+    this.db.log.push({ table: this.table, op: this.op, payload: this.payload, count: result.length });
+    const data = result.map((r) => this.embed(r));
+
+    if (this.mode === 'many') return { data, error: null };
+    if (data.length === 1) return { data: data[0], error: null };
+    if (data.length === 0 && this.mode === 'maybeSingle') return { data: null, error: null };
+    return { data: null, error: { code: 'PGRST116', message: `expected 1 row, got ${data.length}` } };
+  }
+
+  then<T1 = any, T2 = never>(
+    onFulfilled?: ((value: { data: any; error: any }) => T1 | PromiseLike<T1>) | null,
+    onRejected?: ((reason: any) => T2 | PromiseLike<T2>) | null
+  ): PromiseLike<T1 | T2> {
+    return Promise.resolve().then(() => this.execute()).then(onFulfilled, onRejected);
+  }
+}
+
+export class FakeSupabase {
+  private tables: Record<string, Row[]> = {};
+  log: Array<{ table: string; op: string; payload: any; count: number }> = [];
+
+  reset(seed: Record<string, Row[]> = {}) {
+    this.tables = Object.fromEntries(
+      Object.entries(seed).map(([k, rows]) => [k, rows.map((r) => ({ ...r }))])
+    );
+    this.log = [];
+  }
+
+  table(name: string): Row[] {
+    if (!this.tables[name]) this.tables[name] = [];
+    return this.tables[name];
+  }
+
+  setTable(name: string, rows: Row[]) {
+    this.tables[name] = rows;
+  }
+
+  row(name: string, id: string): Row | undefined {
+    return this.table(name).find((r) => r.id === id);
+  }
+
+  from(table: string) {
+    return new FakeQuery(this, table);
+  }
+}
+
+export const fakeSupabase = new FakeSupabase();
