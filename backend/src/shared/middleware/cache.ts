@@ -15,6 +15,15 @@ export const cacheMiddleware = (ttlSeconds = 60, keyPrefix = 'cache') => {
       return next();
     }
 
+    // Never serve or store shared cache entries for authenticated callers.
+    // Private project responses are participant-specific and must not be leakable.
+    const hasAuth = !!(req as any).user;
+    if (hasAuth) {
+      res.setHeader('X-Cache', 'BYPASS');
+      res.setHeader('Cache-Control', 'private, no-store');
+      return next();
+    }
+
     const cacheKey = `${keyPrefix}:${req.originalUrl || req.url}`;
 
     try {
@@ -31,8 +40,11 @@ export const cacheMiddleware = (ttlSeconds = 60, keyPrefix = 'cache') => {
       const originalSend = res.send.bind(res);
 
       res.send = (body: any) => {
-        // Only cache successful 200 responses
-        if (res.statusCode === 200 && body) {
+        // Only cache successful 200 responses for anonymous callers
+        // and never cache responses explicitly marked private/no-store.
+        const cacheControl = String(res.getHeader('Cache-Control') || '').toLowerCase();
+        const isPrivate = cacheControl.includes('private') || cacheControl.includes('no-store');
+        if (res.statusCode === 200 && body && !isPrivate) {
           const serialized = typeof body === 'string' ? body : JSON.stringify(body);
           redisCache.set(cacheKey, serialized, ttlSeconds).catch((err) => {
             logger.debug(`[Cache] Failed to set key ${cacheKey}: ${err.message}`);

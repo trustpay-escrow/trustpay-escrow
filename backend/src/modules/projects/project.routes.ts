@@ -1,15 +1,15 @@
 import { Router } from 'express';
 import { getProjects, createProject, getProjectById, updateProject } from './project.controller.js';
 import { cacheMiddleware, invalidateCache } from '../../shared/middleware/cache.js';
-import { authenticate } from '../../shared/middleware/auth.js';
+import { authenticate, optionalAuthenticate } from '../../shared/middleware/auth.js';
 
 const router = Router();
 
-// Cache projects listing for 60 seconds
-router.get('/', cacheMiddleware(60), getProjects);
+// Cache projects listing for 60 seconds (public-only; auth-aware inside handler/cache)
+router.get('/', optionalAuthenticate, cacheMiddleware(60), getProjects);
 
-// Cache single project details for 60 seconds
-router.get('/:id', cacheMiddleware(60), getProjectById);
+// Cache single project details for 60 seconds (private projects are access-checked)
+router.get('/:id', optionalAuthenticate, cacheMiddleware(60), getProjectById);
 
 // Invalidate cache when new project is created (Protected by SEP-0010 Authenticate)
 router.post(

@@ -2,17 +2,37 @@ import { Request, Response } from 'express';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
 import { projectSchema } from '../../shared/utils/validators.js';
+import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
 
-export const getProjects = async (req: Request, res: Response): Promise<any> => {
+const getUserByAddress = async (address?: string) => {
+  if (!address) return null;
+  const { data } = await supabase
+    .from('users')
+    .select('id, stellar_address')
+    .eq('stellar_address', address)
+    .maybeSingle();
+  return data || null;
+};
+
+export const getProjects = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.max(1, Math.min(100, parseInt(req.query.limit as string) || 6));
     const offset = (page - 1) * limit;
     const clientAddress = req.query.client_address as string;
+    const authUser = await getUserByAddress(req.user?.stellar_address);
 
     let query = supabase
       .from('projects')
       .select('*, client:client_id(stellar_address), freelancer:freelancer_id(stellar_address)', { count: 'exact' });
+
+    if (authUser?.id) {
+      query = query.or(
+        `visibility.is.null,visibility.neq.private,client_id.eq.${authUser.id},freelancer_id.eq.${authUser.id},arbiter_id.eq.${authUser.id}`
+      );
+    } else {
+      query = query.or('visibility.is.null,visibility.neq.private');
+    }
 
     if (clientAddress) {
       const { data: user } = await supabase
@@ -343,7 +363,7 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
   }
 };
 
-export const getProjectById = async (req: Request, res: Response): Promise<any> => {
+export const getProjectById = async (req: AuthenticatedRequest, res: Response): Promise<any> => {
   try {
     const { id } = req.params;
 
@@ -356,6 +376,18 @@ export const getProjectById = async (req: Request, res: Response): Promise<any> 
     if (projectError || !project) {
       logger.error(`Project not found for id ${id}:`, projectError);
       return res.status(404).json({ error: 'Project not found' });
+    }
+
+    if (project.visibility === 'private') {
+      const authUser = await getUserByAddress(req.user?.stellar_address);
+      const isParticipant = !!authUser?.id && [project.client_id, project.freelancer_id, project.arbiter_id].includes(authUser.id);
+      if (!isParticipant) {
+        // Hide existence for unauthorized callers and prevent cache poisoning.
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.status(404).json({ error: 'Project not found' });
+      }
+      // Authorized private response must not be shared.
+      res.setHeader('Cache-Control', 'private, no-store');
     }
 
     const { data: milestones } = await supabase
