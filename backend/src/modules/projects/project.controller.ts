@@ -1,8 +1,21 @@
 import { Request, Response } from 'express';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
-import { projectSchema } from '../../shared/utils/validators.js';
+import {
+  normalizeStellarAddress,
+  projectSchema,
+  ProjectStatus,
+  updateProjectSchema,
+} from '../../shared/utils/validators.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
+import {
+  auditDenied,
+  getProjectParticipants,
+  getProjectRoles,
+  isPlatformArbiter,
+  ProjectRole,
+  sameAddress,
+} from '../../shared/utils/projectAccess.js';
 
 const getUserByAddress = async (address?: string) => {
   if (!address) return null;
@@ -190,9 +203,9 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
         .map(i => `${i.path.join('.') || 'field'}: ${i.message}`)
         .join(' | ');
       logger.warn(`Project creation validation failed: ${errorMessages}`);
-      return res.status(400).json({ 
-        error: `Validation failed: ${errorMessages}`, 
-        details: validationResult.error.issues 
+      return res.status(400).json({
+        error: `Validation failed: ${errorMessages}`,
+        details: validationResult.error.issues
       });
     }
 

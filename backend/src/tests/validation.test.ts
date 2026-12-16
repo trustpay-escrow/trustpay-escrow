@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { Keypair } from '@stellar/stellar-sdk';
 import {
   projectSchema,
   milestoneSchema,
@@ -16,7 +17,7 @@ describe('Zod Validation Schemas', () => {
         description: 'Building an open-source decentralized escrow application',
         category: 'Development',
         budget: 1500,
-        client_address: 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFOGOF2W2GOGC25NC47WG',
+        client_address: Keypair.random().publicKey(),
         token: 'USDC',
         token_address: 'CCW67TSB3SSS423DNE2B2RQLI274W2YQY35J5XEEGBB5AKWODHBB545G',
         yield_enabled: true,
@@ -48,7 +49,7 @@ describe('Zod Validation Schemas', () => {
         title: 'Valid Project Title',
         category: 'Design',
         budget: 500,
-        client_address: '',
+        client_address: 'not-a-stellar-address',
       };
 
       const result = projectSchema.safeParse(missingClient);
