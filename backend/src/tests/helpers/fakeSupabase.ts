@@ -14,8 +14,9 @@ const RELATION_RE = /(\w+):(\w+)\([^)]*\)/g;
 
 class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }> {
   private filters: Filter[] = [];
-  private op: 'select' | 'insert' | 'update' | 'delete' = 'select';
+  private op: 'select' | 'insert' | 'upsert' | 'update' | 'delete' = 'select';
   private payload: any = null;
+  private upsertOptions: { onConflict?: string; ignoreDuplicates?: boolean } = {};
   private columns = '*';
   private mode: 'many' | 'single' | 'maybeSingle' = 'many';
 
@@ -28,6 +29,12 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
   insert(rows: Row | Row[]) {
     this.op = 'insert';
     this.payload = Array.isArray(rows) ? rows : [rows];
+    return this;
+  }
+  upsert(rows: Row | Row[], options: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
+    this.op = 'upsert';
+    this.payload = Array.isArray(rows) ? rows : [rows];
+    this.upsertOptions = options;
     return this;
   }
   update(values: Row) {
@@ -62,6 +69,7 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
     return this;
   }
   limit() {
+    this.db.log.push({ table: this.table, op: 'limit', payload: null, count: 0 });
     return this;
   }
   single() {
@@ -83,6 +91,11 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
   }
 
   private execute(): { data: any; error: any } {
+    const injected = this.db.takeFailure(this.table, this.op);
+    if (injected) {
+      this.db.log.push({ table: this.table, op: this.op, payload: this.payload, count: 0 });
+      return { data: null, error: injected };
+    }
     const rows = this.db.table(this.table);
     const match = (r: Row) => this.filters.every((f) => f(r));
     let result: Row[];
@@ -91,6 +104,24 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
       case 'insert': {
         result = this.payload.map((r: Row) => ({ id: randomUUID(), ...r }));
         rows.push(...result);
+        break;
+      }
+      case 'upsert': {
+        const key = this.upsertOptions.onConflict ?? 'id';
+        result = [];
+        for (const r of this.payload as Row[]) {
+          const existing = rows.find((row) => row[key] === r[key]);
+          if (existing) {
+            if (!this.upsertOptions.ignoreDuplicates) {
+              Object.assign(existing, r);
+              result.push(existing);
+            }
+          } else {
+            const inserted = { id: randomUUID(), ...r };
+            rows.push(inserted);
+            result.push(inserted);
+          }
+        }
         break;
       }
       case 'update': {
@@ -127,12 +158,25 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
 export class FakeSupabase {
   private tables: Record<string, Row[]> = {};
   log: Array<{ table: string; op: string; payload: any; count: number }> = [];
+  private failures: Array<{ table: string; op: string; error: any }> = [];
+
+  /** Makes the next `op` against `table` resolve with `error` instead of touching data. */
+  failNext(table: string, op: string, error: any = { code: '23505', message: 'simulated failure' }) {
+    this.failures.push({ table, op, error });
+  }
+
+  takeFailure(table: string, op: string): any | null {
+    const idx = this.failures.findIndex((f) => f.table === table && f.op === op);
+    if (idx === -1) return null;
+    return this.failures.splice(idx, 1)[0].error;
+  }
 
   reset(seed: Record<string, Row[]> = {}) {
     this.tables = Object.fromEntries(
       Object.entries(seed).map(([k, rows]) => [k, rows.map((r) => ({ ...r }))])
     );
     this.log = [];
+    this.failures = [];
   }
 
   table(name: string): Row[] {
