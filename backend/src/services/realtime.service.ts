@@ -12,6 +12,7 @@ export interface RealtimeEventData {
  * Manages low-latency real-time connections for user notifications and project chat/on-chain events.
  */
 export class RealtimeService {
+  private static readonly MAX_USER_STREAMS = 5;
   // Map of recipientAddress (uppercase) -> Set of active Express Response streams
   private userStreams: Map<string, Set<Response>> = new Map();
 
@@ -88,9 +89,14 @@ export class RealtimeService {
     if (!this.userStreams.has(key)) {
       this.userStreams.set(key, new Set());
     }
-    this.userStreams.get(key)!.add(res);
+    const clients = this.userStreams.get(key)!;
+    if (clients.size >= RealtimeService.MAX_USER_STREAMS) {
+      res.status(429).json({ error: 'Too many realtime connections for this user' });
+      return;
+    }
+    clients.add(res);
 
-    logger.info(`[RealtimeService] User connected to SSE stream: ${key} (connections: ${this.userStreams.get(key)!.size})`);
+    logger.info(`[RealtimeService] User connected to SSE stream: ${key} (connections: ${clients.size})`);
 
     // Setup standard SSE headers
     res.writeHead(200, {

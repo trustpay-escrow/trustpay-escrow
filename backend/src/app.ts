@@ -17,6 +17,7 @@ import messageRouter from './modules/messages/message.router.js';
 import { redisCache } from './config/redis.js';
 
 export const app = express();
+app.set('trust proxy', 1);
 
 const corsOptions = {
   origin: ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:3001', 'http://127.0.0.1:3001'],
@@ -32,8 +33,15 @@ app.use(helmet());
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 300,
   message: 'Too many requests from this IP, please try again after 15 minutes',
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -44,7 +52,7 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // Feature Domain Module Routes
 app.use('/api/analytics', analyticsRouter);
-app.use('/api/auth', authRouter);
+app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/milestones', milestonesRouter);
 app.use('/api/users', usersRouter);
