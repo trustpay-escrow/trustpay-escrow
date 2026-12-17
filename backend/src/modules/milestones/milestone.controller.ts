@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
+import { sendServerError } from '../../shared/utils/errors.js';
 import {
   milestoneArraySchema,
   updateMilestoneStatusSchema,
@@ -8,7 +9,7 @@ import {
   validateMilestoneBudgetSum,
   validateMilestoneDependencies,
 } from '../../shared/utils/validators.js';
-import { createNotification } from '../notifications/notification.service.js';
+import { buildProjectLink, createNotification } from '../notifications/notification.service.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
 import {
   auditDenied,
@@ -17,6 +18,7 @@ import {
   ProjectParticipantsInfo,
   ProjectRole,
 } from '../../shared/utils/projectAccess.js';
+import { verifyOnChainMilestoneState } from '../../services/sorobanVerifier.service.js';
 
 export type MilestoneStatus = 'pending' | 'submitted' | 'in_revision' | 'approved' | 'disputed';
 
@@ -50,7 +52,7 @@ async function loadMilestoneContext(milestoneId: string, actor: string): Promise
 
   if (error || !milestone) return null;
 
-  const participants = await getProjectParticipants(milestone.project_id);
+  const participants = await getProjectParticipants(milestone.project_id, ['contract_id', 'project_id_onchain']);
   if (!participants) return null;
 
   return { milestone, participants, roles: getProjectRoles(actor, participants) };
@@ -186,14 +188,10 @@ export const createMilestone = async (req: AuthenticatedRequest, res: Response):
       status: 'pending'
     }));
 
-    const { data, error } = await supabase
-      .from('milestones')
-      .insert(milestonesToInsert)
-      .select();
+    const { data, error } = await milestoneRepository.createMany(milestonesToInsert);
 
     if (error) {
-      logger.error('Error inserting milestones to Supabase:', error);
-      return res.status(500).json({ error: 'Failed to create milestones', details: error });
+      return sendServerError(res, 'Failed to create milestones', error, error);
     }
 
     return res.status(201).json({ message: 'Milestones created successfully', milestones: data });
@@ -262,6 +260,26 @@ export const updateMilestoneStatus = async (req: AuthenticatedRequest, res: Resp
         error: `Illegal milestone status transition: '${currentStatus}' -> '${status}'`,
         allowed_from: rule.from,
       });
+    }
+
+    // For funded on-chain projects, verify Soroban Milestone.state before accepting direct
+    // off-chain 'approved' or 'submitted' writes (#360).
+    const onchainProjectId = participants.project?.project_id_onchain;
+    if (
+      onchainProjectId !== null &&
+      onchainProjectId !== undefined &&
+      (status === 'approved' || status === 'submitted')
+    ) {
+      const expectedStates = status === 'approved' ? (['Approved'] as const) : (['Submitted', 'Approved'] as const);
+      const verification = await verifyOnChainMilestoneState({
+        contractId: participants.project?.contract_id,
+        projectIdOnchain: onchainProjectId,
+        milestoneIndex: Number(milestone.milestone_index ?? 0),
+        expectedStates: [...expectedStates],
+      });
+      if (!verification.ok) {
+        return res.status(verification.status).json({ error: verification.error });
+      }
     }
 
     const updatePayload: Record<string, any> = { status };
@@ -349,7 +367,7 @@ export const updateMilestoneStatus = async (req: AuthenticatedRequest, res: Resp
             type: 'revision_requested',
             title: 'Revision Requested on Milestone 🔄',
             message: `A revision was requested for milestone '${updated.title}'. Note: ${revision_note || 'Please review feedback.'}`,
-            link: `/projects?id=${updated.project_id}`,
+            link: buildProjectLink(updated.project_id),
           });
         } else if (status === 'approved' && freelancerAddress) {
           await createNotification({
@@ -359,7 +377,7 @@ export const updateMilestoneStatus = async (req: AuthenticatedRequest, res: Resp
             type: 'milestone_approved',
             title: 'Milestone Approved! 💰',
             message: `Milestone '${updated.title}' for project '${projectTitle}' was approved and funds released!`,
-            link: `/projects?id=${updated.project_id}`,
+            link: buildProjectLink(updated.project_id),
           });
         }
       } catch (notifyErr) {
@@ -451,7 +469,7 @@ export const requestRevision = async (req: AuthenticatedRequest, res: Response):
         type: 'revision_requested',
         title: 'Revision Requested on Milestone 🔄',
         message: `A formal revision was requested for '${milestone.title}'. Revisions remaining: ${newRemaining}. Note: ${revision_note}`,
-        link: `/projects?id=${milestone.project_id}`,
+        link: buildProjectLink(milestone.project_id),
       }).catch((notifyErr) => logger.error('Error sending revision notification:', notifyErr));
     }
 

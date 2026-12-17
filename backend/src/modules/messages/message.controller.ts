@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
+import { sendServerError } from '../../shared/utils/errors.js';
 import { createNotification } from '../notifications/notification.service.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
 import { realtimeService } from '../../services/realtime.service.js';
@@ -14,8 +15,6 @@ export {
   isUserAuthorizedForProject,
 } from '../../shared/utils/projectAccess.js';
 export type { ProjectParticipantsInfo } from '../../shared/utils/projectAccess.js';
-
-const MAX_MESSAGE_LENGTH = 10_000;
 
 /**
  * GET /api/projects/:projectId/messages
@@ -155,8 +154,7 @@ export const sendMessage = async (req: AuthenticatedRequest, res: Response): Pro
       .single();
 
     if (error) {
-      logger.error('Error inserting message to Supabase:', error);
-      return res.status(500).json({ error: 'Failed to send message', details: error.message });
+      return sendServerError(res, 'Failed to send message', error, error.message);
     }
 
     // Broadcast new message in real time to all connected clients on this project SSE stream
