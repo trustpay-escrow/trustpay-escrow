@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
+import { sendServerError } from '../../shared/utils/errors.js';
 import { projectSchema } from '../../shared/utils/validators.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
 
@@ -310,8 +311,7 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
     newProject = insertedProject;
 
     if (error || !newProject) {
-      logger.error('Error inserting project to Supabase:', error);
-      return res.status(500).json({ error: 'Failed to create project', details: error });
+      return sendServerError(res, 'Failed to create project', error, error);
     }
 
     const milestones = req.body.milestones;
@@ -352,11 +352,7 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
       });
       const { error: filesError } = await supabase.from('project_files').insert(filesToInsert);
       if (filesError) {
-        logger.error('Error inserting project_files to Supabase:', filesError);
-        return res.status(500).json({
-          error: `Failed to attach project files: ${filesError.message || JSON.stringify(filesError)}`,
-          details: filesError
-        });
+        return sendServerError(res, 'Failed to attach project files', filesError, filesError);
       }
     }
 
@@ -382,11 +378,7 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
       }
     });
   } catch (err: any) {
-    logger.error('Unexpected error creating project:', err);
-    return res.status(500).json({
-      error: err.message || 'Failed to create project',
-      details: err.details || err.stack || err
-    });
+    return sendServerError(res, 'Failed to create project', err);
   }
 };
 

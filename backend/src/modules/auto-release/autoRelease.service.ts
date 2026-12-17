@@ -1,6 +1,6 @@
 import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
-import { createNotification } from '../notifications/notification.service.js';
+import { buildProjectLink, createNotification } from '../notifications/notification.service.js';
 
 async function enrichMilestonesWithProjects(milestones: any[]): Promise<any[]> {
   if (!milestones || milestones.length === 0) return [];
@@ -113,7 +113,7 @@ export const checkAndProcessTimelockReminders = async (): Promise<void> => {
           type: 'milestone_submitted',
           title,
           message,
-          link: `/projects?id=${milestone.project_id}`,
+          link: buildProjectLink(milestone.project_id),
         });
 
         await supabase
@@ -182,7 +182,7 @@ export const checkAndProcessAutoReleases = async (): Promise<void> => {
             type: 'milestone_approved',
             title: 'Milestone Auto-Released! ⏳💰',
             message: `The 7-day review timelock for milestone '${milestone.title}' on '${projectTitle}' has expired. Escrow funds can now be released directly on-chain!`,
-            link: `/projects?id=${milestone.project_id}`,
+            link: buildProjectLink(milestone.project_id),
           });
         }
 
@@ -194,7 +194,7 @@ export const checkAndProcessAutoReleases = async (): Promise<void> => {
             type: 'milestone_approved',
             title: 'Milestone Timelock Expired',
             message: `Milestone '${milestone.title}' for project '${projectTitle}' was auto-released after the 7-day review period expired.`,
-            link: `/projects?id=${milestone.project_id}`,
+            link: buildProjectLink(milestone.project_id),
           });
         }
       } catch (itemErr) {

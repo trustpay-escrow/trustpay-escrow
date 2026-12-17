@@ -12,6 +12,10 @@ export interface CreateNotificationInput {
   link?: string;
 }
 
+export function buildProjectLink(projectId: string): string {
+  return `/projects/${projectId}`;
+}
+
 export async function createNotification(input: CreateNotificationInput) {
   try {
     if (!input.recipient_address || !input.title || !input.message) {

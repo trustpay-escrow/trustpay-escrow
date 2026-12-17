@@ -6,6 +6,8 @@ import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 
 import { logger, stream } from './shared/utils/logger.js';
+import { correlationMiddleware, getRequestId } from './shared/middleware/correlation.js';
+import { AppError } from './shared/utils/errors.js';
 import analyticsRouter from './modules/analytics/analytics.routes.js';
 import authRouter from './modules/auth/auth.routes.js';
 import projectsRouter from './modules/projects/project.routes.js';
@@ -21,10 +23,11 @@ export const app = express();
 const corsOptions = {
   origin: ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:3001', 'http://127.0.0.1:3001'],
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
   credentials: true,
 };
 
+app.use(correlationMiddleware);
 app.use(cors(corsOptions));
 app.use(cookieParser());
 app.use(morgan('combined', { stream }));
@@ -64,10 +67,32 @@ app.get('/health', (req, res) => {
 
 // Centralized Catch-All Error Handler Middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  logger.error(`Unhandled error: ${err.message}`, { stack: err.stack });
-  const statusCode = err.status || err.statusCode || 500;
-  res.status(statusCode).json({
+  const requestId = getRequestId();
+  const statusCode = err instanceof AppError ? err.statusCode : err.status || err.statusCode || 500;
+  logger.error(`Unhandled error: ${err.message}`, {
+    requestId,
+    statusCode,
+    stack: err.stack,
+  });
+
+  if (statusCode < 500) {
+    return res.status(statusCode).json({
+      error: err.message || 'Bad request',
+      ...(err.details !== undefined ? { details: err.details } : {}),
+      ...(requestId ? { requestId } : {}),
+    });
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(statusCode).json({
+      error: 'Internal server error',
+      ...(requestId ? { requestId } : {}),
+    });
+  }
+
+  return res.status(statusCode).json({
     error: err.message || 'Something went wrong on the server!',
-    details: err.type || err.name || 'ServerError'
+    details: err.type || err.name || 'ServerError',
+    ...(requestId ? { requestId } : {}),
   });
 });
