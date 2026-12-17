@@ -21,6 +21,7 @@ interface Config {
   escrowContractId: string;
   indexerPollIntervalMs: number;
   indexerEnabled: boolean;
+  telegramBotToken: string;
 }
 
 export const env: Config = {
@@ -41,6 +42,7 @@ export const env: Config = {
   escrowContractId: process.env.ESCROW_CONTRACT_ID || 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
   indexerPollIntervalMs: parseInt(process.env.INDEXER_POLL_INTERVAL_MS || '5000', 10),
   indexerEnabled: process.env.INDEXER_ENABLED !== 'false',
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
 };
 
 // Optionally validate required variables here

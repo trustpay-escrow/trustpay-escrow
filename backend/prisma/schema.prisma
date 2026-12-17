@@ -156,6 +156,7 @@ model ProjectFile {
   fileUrl    String    @map("file_url")
   fileType   String?   @map("file_type")
   fileSize   BigInt?   @map("file_size")
+  sha256     String?   @map("sha256")
   uploadedBy String?   @map("uploaded_by") @db.Uuid
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
 

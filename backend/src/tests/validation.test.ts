@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { Keypair } from '@stellar/stellar-sdk';
 import {
   projectSchema,
   milestoneSchema,
@@ -8,6 +9,8 @@ import {
   requestRevisionSchema,
 } from '../shared/utils/validators.js';
 
+const VALID_CLIENT_ADDRESS = Keypair.random().publicKey();
+
 describe('Zod Validation Schemas', () => {
   describe('projectSchema', () => {
     it('validates a complete project payload with multi-token & yield attributes', () => {
@@ -16,7 +19,7 @@ describe('Zod Validation Schemas', () => {
         description: 'Building an open-source decentralized escrow application',
         category: 'Development',
         budget: 1500,
-        client_address: 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFOGOF2W2GOGC25NC47WG',
+        client_address: VALID_CLIENT_ADDRESS,
         token: 'USDC',
         token_address: 'CCW67TSB3SSS423DNE2B2RQLI274W2YQY35J5XEEGBB5AKWODHBB545G',
         yield_enabled: true,
@@ -36,22 +39,22 @@ describe('Zod Validation Schemas', () => {
         title: 'No', // less than 3 chars
         category: 'Development',
         budget: -100, // negative budget
-        client_address: 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFOGOF2W2GOGC25NC47WG',
+        client_address: VALID_CLIENT_ADDRESS,
       };
 
       const result = projectSchema.safeParse(invalidPayload);
       expect(result.success).toBe(false);
     });
 
-    it('rejects a project without client wallet address', () => {
-      const missingClient = {
+    it('rejects a project with malformed client wallet address', () => {
+      const invalidClient = {
         title: 'Valid Project Title',
         category: 'Design',
         budget: 500,
-        client_address: '',
+        client_address: 'NOT_A_VALID_STELLAR_KEY',
       };
 
-      const result = projectSchema.safeParse(missingClient);
+      const result = projectSchema.safeParse(invalidClient);
       expect(result.success).toBe(false);
     });
   });

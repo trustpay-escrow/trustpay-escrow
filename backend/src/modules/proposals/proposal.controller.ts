@@ -3,8 +3,11 @@ import { supabase } from '../../config/supabase.js';
 import { logger } from '../../shared/utils/logger.js';
 import {
   counterOfferSchema,
+  fromStroops,
   proposalSchema,
+  sumStroops,
   updateProposalStatusSchema,
+  validateMilestoneBudgetSum,
 } from '../../shared/utils/validators.js';
 import { createNotification } from '../notifications/notification.service.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
@@ -430,9 +433,7 @@ export const counterOfferProposal = async (req: AuthenticatedRequest, res: Respo
         proposed_by: actorRole,
         proposed_by_address: actor,
         milestones,
-        total: Math.round(
-          milestones.reduce((sum, milestone) => sum + Number(milestone.amount), 0) * 100
-        ) / 100,
+        total: fromStroops(sumStroops(milestones)),
         note: note?.trim() || undefined,
         created_at: new Date().toISOString(),
       };
@@ -479,6 +480,15 @@ export const counterOfferProposal = async (req: AuthenticatedRequest, res: Respo
     if (action === 'accept') {
       if (escrowLocked) {
         return res.status(409).json({ error: 'Escrow is already funded on-chain; project budget and milestones are locked' });
+      }
+
+      const offerMilestones = existingCounterOffer.milestones || [];
+      if (offerMilestones.length === 0) {
+        return res.status(400).json({ error: 'Counter-offer has no milestones to lock' });
+      }
+      const offerSumCheck = validateMilestoneBudgetSum(existingCounterOffer.total, offerMilestones);
+      if (!offerSumCheck.valid) {
+        return res.status(400).json({ error: offerSumCheck.error });
       }
 
       const { data: existingMilestones, error: msError } = await supabase
