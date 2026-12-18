@@ -1,8 +1,8 @@
 use soroban_sdk::{contracttype, symbol_short, token, Address, Env, Vec};
 
 use crate::{
-    add_locked_liability, assert_token_solvency, sub_locked_liability, treasury_recipient,
-    DataKey, Project,
+    add_locked_liability, assert_token_solvency, sub_locked_liability,
+    transfer_in_and_verify_delta, treasury_recipient, DataKey, Project,
 };
 
 pub const UNBONDING_COOLDOWN_SECS: u64 = 7 * 24 * 60 * 60; // 7 days (604,800s)
@@ -103,8 +103,7 @@ pub(crate) fn stake_arbiter(env: &Env, arbiter: Address, amount: i128) {
         "Stake below minimum arbiter requirement"
     );
 
-    let token_client = token::Client::new(env, &config.stake_token);
-    token_client.transfer(&arbiter, &env.current_contract_address(), &amount);
+    transfer_in_and_verify_delta(env, &config.stake_token, &arbiter, amount);
     add_locked_liability(env, &config.stake_token, amount);
     assert_token_solvency(env, &config.stake_token);
 
