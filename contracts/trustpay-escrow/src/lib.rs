@@ -13,6 +13,15 @@ mod test;
 mod sequential_test;
 
 pub const MAX_BATCH_APPROVALS: u32 = 20;
+pub const MAX_RECIPIENTS: u32 = 10;
+pub const BPS_DENOMINATOR: u32 = 10_000;
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecipientShare {
+    pub address: Address,
+    pub share_bps: u32,
+}
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -85,6 +94,10 @@ pub enum DataKey {
     ArbiterStakingConfig,
     ArbiterBond(Address),
     DisputeVoters(u64),
+    ClaimablePayout(Address, Address),
+    TotalClaimable(Address),
+    TokenWhitelistEnabled,
+    AllowedTokens,
 }
 
 #[contract]
@@ -130,6 +143,61 @@ impl TrustPayEscrow {
 
     pub fn get_treasury(env: Env) -> Option<Address> {
         env.storage().persistent().get(&DataKey::Treasury)
+    }
+
+    pub fn set_token_whitelist_enabled(env: Env, enabled: bool) {
+        let admin: Address = env.storage().persistent().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        env.storage().persistent().set(&DataKey::TokenWhitelistEnabled, &enabled);
+        env.events().publish((symbol_short!("token"), symbol_short!("wl_toggle")), enabled);
+    }
+
+    pub fn is_token_whitelist_enabled(env: Env) -> bool {
+        env.storage().persistent().get(&DataKey::TokenWhitelistEnabled).unwrap_or(false)
+    }
+
+    pub fn add_allowed_token(env: Env, token: Address) {
+        let admin: Address = env.storage().persistent().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        let mut tokens: Vec<Address> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::AllowedTokens)
+            .unwrap_or_else(|| Vec::new(&env));
+        if !tokens.contains(&token) {
+            tokens.push_back(token.clone());
+            env.storage().persistent().set(&DataKey::AllowedTokens, &tokens);
+            env.events().publish((symbol_short!("token"), symbol_short!("allowed")), token);
+        }
+    }
+
+    pub fn remove_allowed_token(env: Env, token: Address) {
+        let admin: Address = env.storage().persistent().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        let tokens: Vec<Address> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::AllowedTokens)
+            .unwrap_or_else(|| Vec::new(&env));
+        let mut updated = Vec::new(&env);
+        for t in tokens.iter() {
+            if t != token {
+                updated.push_back(t);
+            }
+        }
+        env.storage().persistent().set(&DataKey::AllowedTokens, &updated);
+        env.events().publish((symbol_short!("token"), symbol_short!("removed")), token);
+    }
+
+    pub fn get_allowed_tokens(env: Env) -> Vec<Address> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::AllowedTokens)
+            .unwrap_or_else(|| Vec::new(&env))
+    }
+
+    pub fn is_token_allowed(env: Env, token: Address) -> bool {
+        Self::get_allowed_tokens(env).contains(&token)
     }
 
     pub fn set_approved_arbiters(env: Env, arbiters: Vec<Address>) {
@@ -304,10 +372,15 @@ impl TrustPayEscrow {
         }
 
         assert!(total_amount > 0, "Project must have positive total amount");
+        if Self::is_token_whitelist_enabled(env.clone()) {
+            assert!(
+                Self::is_token_allowed(env.clone(), token.clone()),
+                "Token is not on the protocol allowlist"
+            );
+        }
 
-        // Transfer total funds from client to contract
-        let token_client = token::Client::new(&env, &token);
-        token_client.transfer(&client, &env.current_contract_address(), &total_amount);
+        // Transfer total funds from client to contract and verify exact balance delta
+        transfer_in_and_verify_delta(&env, &token, &client, total_amount);
         add_locked_liability(&env, &token, total_amount);
         assert_token_solvency(&env, &token);
 
@@ -522,28 +595,33 @@ impl TrustPayEscrow {
             .expect("Remaining balance underflow");
         project.state = ProjectState::Completed;
 
-        push_or_escrow_payout(&env, &project.token, &project.client, pending_refund);
-
         let mut total_out = pending_refund;
+        let mut client_yield_out: i128 = 0;
+        let mut platform_yield_out: i128 = 0;
         if project.yield_enabled && project.accrued_yield > 0 {
             let (client_yield, platform_yield) = split_70_30(project.accrued_yield);
-            if client_yield > 0 {
-                push_or_escrow_payout(&env, &project.token, &project.client, client_yield);
-            }
-            if platform_yield > 0 {
-                let platform_recipient = treasury_recipient(&env);
-                push_or_escrow_payout(&env, &project.token, &platform_recipient, platform_yield);
-            }
+            client_yield_out = client_yield;
+            platform_yield_out = platform_yield;
             total_out = total_out
                 .checked_add(project.accrued_yield)
                 .expect("Total out overflow");
             project.accrued_yield = 0;
         }
 
+        // Checks-Effects-Interactions: persist state & liability updates before external transfers
         sub_locked_liability(&env, &project.token, total_out);
-        assert_token_solvency(&env, &project.token);
-
         env.storage().persistent().set(&DataKey::Project(project_id), &project);
+
+        push_or_escrow_payout(&env, &project.token, &project.client, pending_refund);
+        if client_yield_out > 0 {
+            push_or_escrow_payout(&env, &project.token, &project.client, client_yield_out);
+        }
+        if platform_yield_out > 0 {
+            let platform_recipient = treasury_recipient(&env);
+            push_or_escrow_payout(&env, &project.token, &platform_recipient, platform_yield_out);
+        }
+
+        assert_token_solvency(&env, &project.token);
 
         env.events().publish(
             (symbol_short!("project"), symbol_short!("expired")),
@@ -606,22 +684,27 @@ impl TrustPayEscrow {
         project.remaining_amount = 0;
         project.state = ProjectState::Completed;
 
+        let mut total_out = refund_amount;
+        let yield_refund = if project.yield_enabled && project.accrued_yield > 0 {
+            let y = project.accrued_yield;
+            total_out = total_out.checked_add(y).expect("Total out overflow");
+            project.accrued_yield = 0;
+            y
+        } else {
+            0
+        };
+
+        // Checks-Effects-Interactions: persist state & liability updates before external transfers
+        sub_locked_liability(&env, &project.token, total_out);
+        env.storage().persistent().set(&DataKey::Project(project_id), &project);
+
         let token_client = token::Client::new(&env, &project.token);
         token_client.transfer(&env.current_contract_address(), &project.client, &refund_amount);
-
-        let mut total_out = refund_amount;
-        if project.yield_enabled && project.accrued_yield > 0 {
-            token_client.transfer(&env.current_contract_address(), &project.client, &project.accrued_yield);
-            total_out = total_out
-                .checked_add(project.accrued_yield)
-                .expect("Total out overflow");
-            project.accrued_yield = 0;
+        if yield_refund > 0 {
+            token_client.transfer(&env.current_contract_address(), &project.client, &yield_refund);
         }
 
-        sub_locked_liability(&env, &project.token, total_out);
         assert_token_solvency(&env, &project.token);
-
-        env.storage().persistent().set(&DataKey::Project(project_id), &project);
 
         env.events().publish(
             (symbol_short!("project"), symbol_short!("cancelled")),
@@ -699,8 +782,7 @@ impl TrustPayEscrow {
         assert!(project.yield_enabled, "Yield not enabled for project");
         assert!(project.state == ProjectState::Active || project.state == ProjectState::Disputed, "Project not active or disputed");
 
-        let token_client = token::Client::new(&env, &project.token);
-        token_client.transfer(&caller, &env.current_contract_address(), &yield_amount);
+        transfer_in_and_verify_delta(&env, &project.token, &caller, yield_amount);
 
         project.accrued_yield = project.accrued_yield.checked_add(yield_amount).expect("Yield overflow");
         add_locked_liability(&env, &project.token, yield_amount);
@@ -815,11 +897,11 @@ impl TrustPayEscrow {
         assert!(project.remaining_amount >= milestone.amount, "Insufficient escrow balance");
         project.remaining_amount = project.remaining_amount.checked_sub(milestone.amount).expect("Remaining balance underflow");
 
-        // Release milestone funds to freelancer (pull-fallback if transfer fails)
-        let freelancer = project.freelancer.as_ref().expect("Freelancer not assigned yet");
-        push_or_escrow_payout(&env, &project.token, freelancer, milestone.amount);
+        let freelancer = project.freelancer.clone().expect("Freelancer not assigned yet");
         let mut total_out = milestone.amount;
-        
+        let mut client_yield_out: i128 = 0;
+        let mut platform_yield_out: i128 = 0;
+
         // Check if all completed
         let mut all_completed = true;
         for m in project.milestones.iter() {
@@ -834,14 +916,8 @@ impl TrustPayEscrow {
             // Distribute accrued yield if yield is enabled (pull-fallback on regulated asset freeze)
             if project.yield_enabled && project.accrued_yield > 0 {
                 let (client_yield, platform_yield) = split_70_30(project.accrued_yield);
-
-                if client_yield > 0 {
-                    push_or_escrow_payout(&env, &project.token, &project.client, client_yield);
-                }
-                if platform_yield > 0 {
-                    let platform_recipient = treasury_recipient(&env);
-                    push_or_escrow_payout(&env, &project.token, &platform_recipient, platform_yield);
-                }
+                client_yield_out = client_yield;
+                platform_yield_out = platform_yield;
                 total_out = total_out
                     .checked_add(project.accrued_yield)
                     .expect("Total out overflow");
@@ -849,10 +925,21 @@ impl TrustPayEscrow {
             }
         }
 
+        // Checks-Effects-Interactions: persist state & liability updates before external transfers
         sub_locked_liability(&env, &project.token, total_out);
-        assert_token_solvency(&env, &project.token);
-
         env.storage().persistent().set(&DataKey::Project(project_id), &project);
+
+        // Release milestone funds to freelancer (pull-fallback if transfer fails)
+        push_or_escrow_payout(&env, &project.token, &freelancer, milestone.amount);
+        if client_yield_out > 0 {
+            push_or_escrow_payout(&env, &project.token, &project.client, client_yield_out);
+        }
+        if platform_yield_out > 0 {
+            let platform_recipient = treasury_recipient(&env);
+            push_or_escrow_payout(&env, &project.token, &platform_recipient, platform_yield_out);
+        }
+
+        assert_token_solvency(&env, &project.token);
 
         env.events().publish(
             (symbol_short!("milestone"), symbol_short!("approved")),
@@ -953,13 +1040,9 @@ impl TrustPayEscrow {
                 approved_indices.push_back(milestone_index);
             }
 
-            let token_client = token::Client::new(&env, &project.token);
-            token_client.transfer(
-                &env.current_contract_address(),
-                &freelancer,
-                &project_payout,
-            );
             let mut total_out = project_payout;
+            let mut client_yield_out: i128 = 0;
+            let mut platform_yield_out: i128 = 0;
 
             // Check if all milestones on this project are now approved and settle yield
             let mut all_completed = true;
@@ -974,22 +1057,8 @@ impl TrustPayEscrow {
 
                 if project.yield_enabled && project.accrued_yield > 0 {
                     let (client_yield, platform_yield) = split_70_30(project.accrued_yield);
-
-                    if client_yield > 0 {
-                        token_client.transfer(
-                            &env.current_contract_address(),
-                            &project.client,
-                            &client_yield,
-                        );
-                    }
-                    if platform_yield > 0 {
-                        let platform_recipient = treasury_recipient(&env);
-                        token_client.transfer(
-                            &env.current_contract_address(),
-                            &platform_recipient,
-                            &platform_yield,
-                        );
-                    }
+                    client_yield_out = client_yield;
+                    platform_yield_out = platform_yield;
                     total_out = total_out
                         .checked_add(project.accrued_yield)
                         .expect("Total out overflow");
@@ -997,13 +1066,35 @@ impl TrustPayEscrow {
                 }
             }
 
+            // Checks-Effects-Interactions: persist state & liability updates before external transfers
             sub_locked_liability(&env, &project.token, total_out);
-            assert_token_solvency(&env, &project.token);
-
-            // Single coalesced storage write per project
             env.storage()
                 .persistent()
                 .set(&DataKey::Project(project_id), &project);
+
+            let token_client = token::Client::new(&env, &project.token);
+            token_client.transfer(
+                &env.current_contract_address(),
+                &freelancer,
+                &project_payout,
+            );
+            if client_yield_out > 0 {
+                token_client.transfer(
+                    &env.current_contract_address(),
+                    &project.client,
+                    &client_yield_out,
+                );
+            }
+            if platform_yield_out > 0 {
+                let platform_recipient = treasury_recipient(&env);
+                token_client.transfer(
+                    &env.current_contract_address(),
+                    &platform_recipient,
+                    &platform_yield_out,
+                );
+            }
+
+            assert_token_solvency(&env, &project.token);
 
             // Emit standard ("milestone", "approved") events for every item for indexer parity
             for milestone_index in approved_indices.iter() {
@@ -1049,10 +1140,10 @@ impl TrustPayEscrow {
         assert!(project.remaining_amount >= milestone.amount, "Insufficient escrow balance");
         project.remaining_amount = project.remaining_amount.checked_sub(milestone.amount).expect("Remaining balance underflow");
 
-        // Release milestone funds to freelancer (pull-fallback if transfer fails)
-        let freelancer = project.freelancer.as_ref().expect("Freelancer not assigned yet");
-        push_or_escrow_payout(&env, &project.token, freelancer, milestone.amount);
+        let freelancer = project.freelancer.clone().expect("Freelancer not assigned yet");
         let mut total_out = milestone.amount;
+        let mut client_yield_out: i128 = 0;
+        let mut platform_yield_out: i128 = 0;
 
         // Check if all milestones completed and handle final project settlement & yield
         let mut all_completed = true;
@@ -1067,14 +1158,8 @@ impl TrustPayEscrow {
 
             if project.yield_enabled && project.accrued_yield > 0 {
                 let (client_yield, platform_yield) = split_70_30(project.accrued_yield);
-
-                if client_yield > 0 {
-                    push_or_escrow_payout(&env, &project.token, &project.client, client_yield);
-                }
-                if platform_yield > 0 {
-                    let platform_recipient = treasury_recipient(&env);
-                    push_or_escrow_payout(&env, &project.token, &platform_recipient, platform_yield);
-                }
+                client_yield_out = client_yield;
+                platform_yield_out = platform_yield;
                 total_out = total_out
                     .checked_add(project.accrued_yield)
                     .expect("Total out overflow");
@@ -1082,10 +1167,21 @@ impl TrustPayEscrow {
             }
         }
 
+        // Checks-Effects-Interactions: persist state & liability updates before external transfers
         sub_locked_liability(&env, &project.token, total_out);
-        assert_token_solvency(&env, &project.token);
-
         env.storage().persistent().set(&DataKey::Project(project_id), &project);
+
+        // Release milestone funds to freelancer (pull-fallback if transfer fails)
+        push_or_escrow_payout(&env, &project.token, &freelancer, milestone.amount);
+        if client_yield_out > 0 {
+            push_or_escrow_payout(&env, &project.token, &project.client, client_yield_out);
+        }
+        if platform_yield_out > 0 {
+            let platform_recipient = treasury_recipient(&env);
+            push_or_escrow_payout(&env, &project.token, &platform_recipient, platform_yield_out);
+        }
+
+        assert_token_solvency(&env, &project.token);
 
         env.events().publish(
             (symbol_short!("milestone"), symbol_short!("auto_rel")),
@@ -1349,6 +1445,26 @@ fn execute_dispute_settlement(
     assert!(total_resolution <= project.remaining_amount, "Resolution exceeds escrowed balance");
 
     project.remaining_amount = project.remaining_amount.checked_sub(total_resolution).expect("Underflow");
+    project.state = ProjectState::Completed;
+
+    let mut total_out = total_resolution;
+    let mut client_yield_out: i128 = 0;
+    let mut platform_yield_out: i128 = 0;
+    // If yield was enabled, distribute yield shares (70% client, 30% platform) upon dispute resolution
+    if project.yield_enabled && project.accrued_yield > 0 {
+        let (client_yield, platform_yield) = split_70_30(project.accrued_yield);
+        client_yield_out = client_yield;
+        platform_yield_out = platform_yield;
+        total_out = total_out
+            .checked_add(project.accrued_yield)
+            .expect("Total out overflow");
+        project.accrued_yield = 0;
+    }
+
+    // Checks-Effects-Interactions: persist state & liability updates before external transfers
+    sub_locked_liability(env, &project.token, total_out);
+    env.storage().persistent().set(&DataKey::Project(project_id), &project);
+    env.storage().persistent().remove(&DataKey::DisputeProposal(project_id));
 
     if client_amount > 0 {
         push_or_escrow_payout(env, &project.token, &project.client, client_amount);
@@ -1357,33 +1473,15 @@ fn execute_dispute_settlement(
         let freelancer = project.freelancer.as_ref().expect("Freelancer not assigned yet");
         push_or_escrow_payout(env, &project.token, freelancer, freelancer_amount);
     }
-
-    let mut total_out = total_resolution;
-    // If yield was enabled, distribute yield shares (70% client, 30% platform) upon dispute resolution
-    if project.yield_enabled && project.accrued_yield > 0 {
-        let (client_yield, platform_yield) = split_70_30(project.accrued_yield);
-
-        if client_yield > 0 {
-            push_or_escrow_payout(env, &project.token, &project.client, client_yield);
-        }
-        if platform_yield > 0 {
-            let platform_recipient = treasury_recipient(env);
-            push_or_escrow_payout(env, &project.token, &platform_recipient, platform_yield);
-        }
-        total_out = total_out
-            .checked_add(project.accrued_yield)
-            .expect("Total out overflow");
-        project.accrued_yield = 0;
+    if client_yield_out > 0 {
+        push_or_escrow_payout(env, &project.token, &project.client, client_yield_out);
+    }
+    if platform_yield_out > 0 {
+        let platform_recipient = treasury_recipient(env);
+        push_or_escrow_payout(env, &project.token, &platform_recipient, platform_yield_out);
     }
 
-    sub_locked_liability(env, &project.token, total_out);
     assert_token_solvency(env, &project.token);
-    
-    project.state = ProjectState::Completed;
-    env.storage().persistent().set(&DataKey::Project(project_id), &project);
-
-    // Remove any pending proposal
-    env.storage().persistent().remove(&DataKey::DisputeProposal(project_id));
 
     env.events().publish(
         (symbol_short!("project"), symbol_short!("resolved")),
@@ -1536,4 +1634,78 @@ pub(crate) fn assert_token_solvency(env: &Env, token: &Address) {
         contract_balance >= total_liability,
         "Contract token balance below total locked liability"
     );
+}
+
+pub(crate) fn transfer_in_and_verify_delta(
+    env: &Env,
+    token: &Address,
+    from: &Address,
+    expected_amount: i128,
+) {
+    assert!(expected_amount > 0, "Deposit amount must be positive");
+    let token_client = token::Client::new(env, token);
+    let contract_addr = env.current_contract_address();
+    let bal_before = token_client.balance(&contract_addr);
+    token_client.transfer(from, &contract_addr, &expected_amount);
+    let bal_after = token_client.balance(&contract_addr);
+    let delta = bal_after.checked_sub(bal_before).expect("Balance underflow");
+    assert!(
+        delta == expected_amount,
+        "Actual token transfer delta does not match expected amount"
+    );
+}
+
+fn get_claimable_payout(env: &Env, recipient: &Address, token: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ClaimablePayout(recipient.clone(), token.clone()))
+        .unwrap_or(0)
+}
+
+fn get_total_claimable(env: &Env, token: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::TotalClaimable(token.clone()))
+        .unwrap_or(0)
+}
+
+fn add_total_claimable(env: &Env, token: &Address, amount: i128) {
+    assert!(amount >= 0, "Claimable addition cannot be negative");
+    let current = get_total_claimable(env, token);
+    let updated = current.checked_add(amount).expect("Total claimable overflow");
+    env.storage()
+        .persistent()
+        .set(&DataKey::TotalClaimable(token.clone()), &updated);
+}
+
+fn sub_total_claimable(env: &Env, token: &Address, amount: i128) {
+    assert!(amount >= 0, "Claimable subtraction cannot be negative");
+    let current = get_total_claimable(env, token);
+    let updated = current.checked_sub(amount).expect("Total claimable underflow");
+    env.storage()
+        .persistent()
+        .set(&DataKey::TotalClaimable(token.clone()), &updated);
+}
+
+pub(crate) fn push_or_escrow_payout(env: &Env, token: &Address, recipient: &Address, amount: i128) {
+    if amount <= 0 {
+        return;
+    }
+    let token_client = token::Client::new(env, token);
+    if token_client
+        .try_transfer(&env.current_contract_address(), recipient, &amount)
+        .is_err()
+    {
+        let existing = get_claimable_payout(env, recipient, token);
+        let updated = existing.checked_add(amount).expect("Claimable payout overflow");
+        env.storage().persistent().set(
+            &DataKey::ClaimablePayout(recipient.clone(), token.clone()),
+            &updated,
+        );
+        add_total_claimable(env, token, amount);
+        env.events().publish(
+            (symbol_short!("payout"), symbol_short!("escrowed")),
+            (recipient.clone(), token.clone(), amount),
+        );
+    }
 }
