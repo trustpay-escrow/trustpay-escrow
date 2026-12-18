@@ -13,6 +13,15 @@ mod test;
 mod sequential_test;
 
 pub const MAX_BATCH_APPROVALS: u32 = 20;
+pub const MAX_RECIPIENTS: u32 = 10;
+pub const BPS_DENOMINATOR: u32 = 10_000;
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecipientShare {
+    pub address: Address,
+    pub share_bps: u32,
+}
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -85,6 +94,8 @@ pub enum DataKey {
     ArbiterStakingConfig,
     ArbiterBond(Address),
     DisputeVoters(u64),
+    ClaimablePayout(Address, Address),
+    TotalClaimable(Address),
 }
 
 #[contract]
@@ -260,10 +271,11 @@ impl TrustPayEscrow {
         milestone_amounts: Vec<i128>,
         yield_enabled: bool,
     ) -> u64 {
+        client.require_auth();
         assert!(arbiters.len() >= 2, "Must specify at least 2 arbiters for multisig panel");
         let primary_arbiter = arbiters.get(0).unwrap();
-        let project_id = Self::create_project(
-            env.clone(),
+        let project_id = Self::create_project_internal(
+            &env,
             client,
             freelancer,
             primary_arbiter,
@@ -287,9 +299,28 @@ impl TrustPayEscrow {
         yield_enabled: bool,
     ) -> u64 {
         client.require_auth();
+        Self::create_project_internal(
+            &env,
+            client,
+            freelancer,
+            arbiter,
+            token,
+            milestone_amounts,
+            yield_enabled,
+        )
+    }
 
+    fn create_project_internal(
+        env: &Env,
+        client: Address,
+        freelancer: Option<Address>,
+        arbiter: Address,
+        token: Address,
+        milestone_amounts: Vec<i128>,
+        yield_enabled: bool,
+    ) -> u64 {
         let mut total_amount: i128 = 0;
-        let mut milestones = Vec::new(&env);
+        let mut milestones = Vec::new(env);
         
         for amount in milestone_amounts.iter() {
             assert!(amount > 0, "Milestone amount must be positive");
@@ -306,10 +337,10 @@ impl TrustPayEscrow {
         assert!(total_amount > 0, "Project must have positive total amount");
 
         // Transfer total funds from client to contract
-        let token_client = token::Client::new(&env, &token);
+        let token_client = token::Client::new(env, &token);
         token_client.transfer(&client, &env.current_contract_address(), &total_amount);
-        add_locked_liability(&env, &token, total_amount);
-        assert_token_solvency(&env, &token);
+        add_locked_liability(env, &token, total_amount);
+        assert_token_solvency(env, &token);
 
         // Principal split calculation (overflow-safe 70/30)
         let (principal_blend, principal_liquid) = if yield_enabled {
@@ -318,7 +349,7 @@ impl TrustPayEscrow {
             (0, total_amount)
         };
 
-        let mut arbiters = Vec::new(&env);
+        let mut arbiters = Vec::new(env);
         arbiters.push_back(arbiter.clone());
 
         let project = Project {
@@ -368,10 +399,11 @@ impl TrustPayEscrow {
         milestone_amounts: Vec<i128>,
         yield_enabled: bool,
     ) -> u64 {
+        client.require_auth();
         validate_recipients(&recipients);
         let lead = recipients.get(0).unwrap().address;
-        let project_id = Self::create_project(
-            env.clone(),
+        let project_id = Self::create_project_internal(
+            &env,
             client,
             Some(lead),
             arbiter,
@@ -448,8 +480,9 @@ impl TrustPayEscrow {
         if let Some(d) = deadline {
             assert!(d > env.ledger().timestamp(), "Deadline must be in the future");
         }
-        let project_id = Self::create_project(
-            env.clone(),
+        client.require_auth();
+        let project_id = Self::create_project_internal(
+            &env,
             client,
             freelancer,
             arbiter,
@@ -561,8 +594,9 @@ impl TrustPayEscrow {
         milestone_amounts: Vec<i128>,
         yield_enabled: bool,
     ) -> u64 {
-        Self::create_project(
-            env,
+        client.require_auth();
+        Self::create_project_internal(
+            &env,
             client,
             Some(freelancer),
             arbiter,
@@ -1536,4 +1570,59 @@ pub(crate) fn assert_token_solvency(env: &Env, token: &Address) {
         contract_balance >= total_liability,
         "Contract token balance below total locked liability"
     );
+}
+
+fn get_claimable_payout(env: &Env, recipient: &Address, token: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ClaimablePayout(recipient.clone(), token.clone()))
+        .unwrap_or(0)
+}
+
+fn get_total_claimable(env: &Env, token: &Address) -> i128 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::TotalClaimable(token.clone()))
+        .unwrap_or(0)
+}
+
+fn add_total_claimable(env: &Env, token: &Address, amount: i128) {
+    assert!(amount >= 0, "Claimable addition cannot be negative");
+    let current = get_total_claimable(env, token);
+    let updated = current.checked_add(amount).expect("Total claimable overflow");
+    env.storage()
+        .persistent()
+        .set(&DataKey::TotalClaimable(token.clone()), &updated);
+}
+
+fn sub_total_claimable(env: &Env, token: &Address, amount: i128) {
+    assert!(amount >= 0, "Claimable subtraction cannot be negative");
+    let current = get_total_claimable(env, token);
+    let updated = current.checked_sub(amount).expect("Total claimable underflow");
+    env.storage()
+        .persistent()
+        .set(&DataKey::TotalClaimable(token.clone()), &updated);
+}
+
+pub(crate) fn push_or_escrow_payout(env: &Env, token: &Address, recipient: &Address, amount: i128) {
+    if amount <= 0 {
+        return;
+    }
+    let token_client = token::Client::new(env, token);
+    if token_client
+        .try_transfer(&env.current_contract_address(), recipient, &amount)
+        .is_err()
+    {
+        let existing = get_claimable_payout(env, recipient, token);
+        let updated = existing.checked_add(amount).expect("Claimable payout overflow");
+        env.storage().persistent().set(
+            &DataKey::ClaimablePayout(recipient.clone(), token.clone()),
+            &updated,
+        );
+        add_total_claimable(env, token, amount);
+        env.events().publish(
+            (symbol_short!("payout"), symbol_short!("escrowed")),
+            (recipient.clone(), token.clone(), amount),
+        );
+    }
 }
