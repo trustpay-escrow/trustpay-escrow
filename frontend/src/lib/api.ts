@@ -394,3 +394,34 @@ export async function fetchReputationProfile(
 
   return deriveDeterministicReputation(address, isTestnet);
 }
+
+export interface EscrowCapitalEntry {
+  token: string;
+  locked: number;
+  contracts: number;
+}
+
+export interface EscrowSettlementDay {
+  date: string;
+  token: string;
+  volume: number;
+  transactions: number;
+  averageBudget: number;
+}
+
+export interface EscrowAnalytics {
+  capital: EscrowCapitalEntry[];
+  settlements: EscrowSettlementDay[];
+}
+
+export async function fetchEscrowAnalytics(signal?: AbortSignal): Promise<EscrowAnalytics> {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+  const response = await authFetch(`${apiUrl}/api/analytics/escrow`, { signal });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch escrow analytics (${response.status})`);
+  }
+  const data = asRecord(await response.json());
+  const capital = Array.isArray(data?.capital) ? (data.capital as EscrowCapitalEntry[]) : [];
+  const settlements = Array.isArray(data?.settlements) ? (data.settlements as EscrowSettlementDay[]) : [];
+  return { capital, settlements };
+}
