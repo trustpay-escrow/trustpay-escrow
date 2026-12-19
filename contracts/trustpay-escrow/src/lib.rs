@@ -1298,6 +1298,52 @@ impl TrustPayEscrow {
         env.storage().persistent().get(&DataKey::DisputeProposal(project_id))
     }
 
+    /// Returns a `Disputed` project to `Active` when both client and freelancer agree,
+    /// clearing the dispute timestamp and any pending arbiter ruling proposal.
+    pub fn resume_disputed_project(env: Env, project_id: u64) {
+        let mut project: Project = env.storage().persistent().get(&DataKey::Project(project_id)).unwrap();
+        project.client.require_auth();
+        let freelancer = project.freelancer.clone().expect("Freelancer not assigned yet");
+        freelancer.require_auth();
+        assert!(project.state == ProjectState::Disputed, "Project is not disputed");
+
+        project.state = ProjectState::Active;
+        project.dispute_raised_at = 0;
+        env.storage().persistent().set(&DataKey::Project(project_id), &project);
+        env.storage().persistent().remove(&DataKey::DisputeProposal(project_id));
+
+        // Release arbiter dispute locks without crediting any ruling.
+        staking::on_dispute_resolved_by_arbiters(&env, project_id, &project, &Vec::new(&env));
+
+        env.events().publish(
+            (symbol_short!("project"), symbol_short!("resumed")),
+            (project_id,),
+        );
+    }
+
+    /// Settles the full remaining escrow by mutual agreement of client and freelancer,
+    /// without waiting for an arbiter and without any arbiter fee.
+    pub fn settle_dispute_mutually(
+        env: Env,
+        project_id: u64,
+        client_amount: i128,
+        freelancer_amount: i128,
+    ) {
+        let project: Project = env.storage().persistent().get(&DataKey::Project(project_id)).unwrap();
+        project.client.require_auth();
+        let freelancer = project.freelancer.clone().expect("Freelancer not assigned yet");
+        freelancer.require_auth();
+        assert!(project.state == ProjectState::Disputed, "Project is not disputed");
+
+        let total = client_amount
+            .checked_add(freelancer_amount)
+            .expect("Resolution amount overflow");
+        assert!(total == project.remaining_amount, "Settlement must equal remaining amount");
+
+        execute_dispute_settlement(&env, project_id, client_amount, freelancer_amount, None);
+        staking::on_dispute_resolved_by_arbiters(&env, project_id, &project, &Vec::new(&env));
+    }
+
     /// 14-day inactivity timeout: if arbiters fail to rule within 14 days of raise_dispute,
     /// allows any party (client, freelancer, or relayer) to resolve the dispute by safely refunding
     /// 50/50 or defaulting to a 100% client refund, and slashes non-voting assigned arbiters.

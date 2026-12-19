@@ -2477,3 +2477,128 @@ fn test_approve_partial_milestone_rejects_full_amount() {
     escrow_client.submit_milestone(&p_id, &0, &String::from_str(&env, "ipfs://QmFull"));
     escrow_client.approve_partial_milestone(&p_id, &0, &1000);
 }
+
+#[test]
+fn test_mutual_dispute_resume_with_dual_auth() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(1_000_000);
+
+    let contract_id = env.register_contract(None, TrustPayEscrow);
+    let escrow_client = TrustPayEscrowClient::new(&env, &contract_id);
+
+    let client_addr = Address::generate(&env);
+    let freelancer_addr = Address::generate(&env);
+    let arbiter_addr = Address::generate(&env);
+
+    let token_admin = Address::generate(&env);
+    let token_contract = env.register_stellar_asset_contract(token_admin);
+    token::StellarAssetClient::new(&env, &token_contract).mint(&client_addr, &1000);
+
+    let mut amounts = Vec::new(&env);
+    amounts.push_back(1000);
+
+    let p_id = escrow_client.lock_escrow(
+        &client_addr,
+        &freelancer_addr,
+        &arbiter_addr,
+        &token_contract,
+        &amounts,
+        &false,
+    );
+    escrow_client.raise_dispute(&client_addr, &p_id);
+    assert_eq!(escrow_client.get_project(&p_id).state, ProjectState::Disputed);
+
+    escrow_client.resume_disputed_project(&p_id);
+
+    let project = escrow_client.get_project(&p_id);
+    assert_eq!(project.state, ProjectState::Active);
+    assert_eq!(project.dispute_raised_at, 0);
+    assert!(escrow_client.get_dispute_proposal(&p_id).is_none());
+    assert_eq!(project.remaining_amount, 1000);
+}
+
+#[test]
+fn test_mutual_dispute_settlement_with_dual_auth() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register_contract(None, TrustPayEscrow);
+    let escrow_client = TrustPayEscrowClient::new(&env, &contract_id);
+
+    let client_addr = Address::generate(&env);
+    let freelancer_addr = Address::generate(&env);
+    let arbiter_addr = Address::generate(&env);
+
+    let token_admin = Address::generate(&env);
+    let token_contract = env.register_stellar_asset_contract(token_admin);
+    token::StellarAssetClient::new(&env, &token_contract).mint(&client_addr, &1000);
+    let token_client = token::Client::new(&env, &token_contract);
+
+    let mut amounts = Vec::new(&env);
+    amounts.push_back(1000);
+
+    let p_id = escrow_client.lock_escrow(
+        &client_addr,
+        &freelancer_addr,
+        &arbiter_addr,
+        &token_contract,
+        &amounts,
+        &false,
+    );
+    escrow_client.raise_dispute(&freelancer_addr, &p_id);
+
+    escrow_client.settle_dispute_mutually(&p_id, &250, &750);
+
+    assert_eq!(token_client.balance(&client_addr), 250);
+    assert_eq!(token_client.balance(&freelancer_addr), 750);
+    let project = escrow_client.get_project(&p_id);
+    assert_eq!(project.state, ProjectState::Completed);
+    assert_eq!(project.remaining_amount, 0);
+}
+
+#[test]
+#[should_panic]
+fn test_mutual_dispute_resume_fails_with_single_party_auth() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+    use soroban_sdk::IntoVal;
+
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register_contract(None, TrustPayEscrow);
+    let escrow_client = TrustPayEscrowClient::new(&env, &contract_id);
+
+    let client_addr = Address::generate(&env);
+    let freelancer_addr = Address::generate(&env);
+    let arbiter_addr = Address::generate(&env);
+
+    let token_admin = Address::generate(&env);
+    let token_contract = env.register_stellar_asset_contract(token_admin);
+    token::StellarAssetClient::new(&env, &token_contract).mint(&client_addr, &1000);
+
+    let mut amounts = Vec::new(&env);
+    amounts.push_back(1000);
+
+    let p_id = escrow_client.lock_escrow(
+        &client_addr,
+        &freelancer_addr,
+        &arbiter_addr,
+        &token_contract,
+        &amounts,
+        &false,
+    );
+    escrow_client.raise_dispute(&client_addr, &p_id);
+
+    // Only the client authorizes; the freelancer's co-signature is missing.
+    env.mock_auths(&[MockAuth {
+        address: &client_addr,
+        invoke: &MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "resume_disputed_project",
+            args: (p_id,).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    escrow_client.resume_disputed_project(&p_id);
+}
