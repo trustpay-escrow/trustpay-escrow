@@ -11,7 +11,7 @@ import { MutualCancellationModal } from '@/components/MutualCancellationModal';
 import { toSafeExternalUrl } from '@/lib/validators';
 import { SafeUrlBadge } from '@/components/SafeUrlBadge';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -109,14 +109,22 @@ export default function ProjectDetailsPage() {
   // Drag-and-drop reorder state for milestone cards (#314)
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  // Subscribe to the media query instead of calling setState synchronously in an effect.
+  const reduceMotion = useSyncExternalStore(
+    (onChange) => {
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      mq.addEventListener?.('change', onChange);
+      return () => mq.removeEventListener?.('change', onChange);
+    },
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    () => false
+  );
 
+  // Render-safe clock for the 7-day timelock check (Date.now() must not run during render).
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduceMotion(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setReduceMotion(e.matches);
-    mq.addEventListener?.('change', handler);
-    return () => mq.removeEventListener?.('change', handler);
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
   }, []);
 
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -1553,10 +1561,10 @@ export default function ProjectDetailsPage() {
 
                               {(() => {
                                 const isTimelockExpired = m.submitted_at
-                                  ? Date.now() >=
+                                  ? nowMs >=
                                     new Date(m.submitted_at).getTime() + 7 * 24 * 60 * 60 * 1000
                                   : m.auto_release_at
-                                    ? Date.now() >= new Date(m.auto_release_at).getTime()
+                                    ? nowMs >= new Date(m.auto_release_at).getTime()
                                     : false;
                                 return isTimelockExpired ? (
                                   <Button
