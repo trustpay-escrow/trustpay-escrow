@@ -13,6 +13,8 @@ mod test;
 mod sequential_test;
 
 pub const MAX_BATCH_APPROVALS: u32 = 20;
+/// Upper bound for the optional arbiter fee: 500 bps = 5%.
+pub const MAX_ARBITER_FEE_BPS: u32 = 500;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -85,6 +87,7 @@ pub enum DataKey {
     ArbiterStakingConfig,
     ArbiterBond(Address),
     DisputeVoters(u64),
+    ArbiterFeeBps(u64),
 }
 
 #[contract]
@@ -1137,7 +1140,7 @@ impl TrustPayEscrow {
 
         env.events().publish(
             (symbol_short!("milestone"), symbol_short!("auto_rel")),
-            (project_id, milestone_index),
+            (project_id, milestone_index, milestone.amount),
         );
     }
 
@@ -1162,6 +1165,23 @@ impl TrustPayEscrow {
         );
     }
 
+    /// Sets the optional arbiter fee (in bps, capped at `MAX_ARBITER_FEE_BPS`) paid only on active
+    /// arbiter rulings. Requires client auth, plus the freelancer's co-signature once assigned.
+    pub fn set_arbiter_fee_bps(env: Env, project_id: u64, fee_bps: u32) {
+        let project: Project = env.storage().persistent().get(&DataKey::Project(project_id)).unwrap();
+        project.client.require_auth();
+        if let Some(ref freelancer) = project.freelancer {
+            freelancer.require_auth();
+        }
+        assert!(project.state == ProjectState::Active, "Project is not active");
+        assert!(fee_bps <= MAX_ARBITER_FEE_BPS, "Arbiter fee exceeds 500 bps cap");
+        env.storage().persistent().set(&DataKey::ArbiterFeeBps(project_id), &fee_bps);
+    }
+
+    pub fn get_arbiter_fee_bps(env: Env, project_id: u64) -> u32 {
+        env.storage().persistent().get(&DataKey::ArbiterFeeBps(project_id)).unwrap_or(0)
+    }
+
     pub fn resolve_dispute(
         env: Env,
         project_id: u64,
@@ -1176,16 +1196,16 @@ impl TrustPayEscrow {
         }
 
         project.arbiter.require_auth();
+        let mut ruling_arbiters = Vec::new(&env);
+        ruling_arbiters.push_back(project.arbiter.clone());
         execute_dispute_settlement(
             &env,
             project_id,
             client_amount,
             freelancer_amount,
             platform,
+            &ruling_arbiters,
         );
-
-        let mut ruling_arbiters = Vec::new(&env);
-        ruling_arbiters.push_back(project.arbiter.clone());
         staking::on_dispute_resolved_by_arbiters(&env, project_id, &project, &ruling_arbiters);
     }
 
@@ -1207,17 +1227,17 @@ impl TrustPayEscrow {
         assert!(check_authorized_arbiter(&env, &project, &arbiter1), "Arbiter 1 is not authorized");
         assert!(check_authorized_arbiter(&env, &project, &arbiter2), "Arbiter 2 is not authorized");
 
+        let mut ruling_arbiters = Vec::new(&env);
+        ruling_arbiters.push_back(arbiter1);
+        ruling_arbiters.push_back(arbiter2);
         execute_dispute_settlement(
             &env,
             project_id,
             client_amount,
             freelancer_amount,
             platform,
+            &ruling_arbiters,
         );
-
-        let mut ruling_arbiters = Vec::new(&env);
-        ruling_arbiters.push_back(arbiter1);
-        ruling_arbiters.push_back(arbiter2);
         staking::on_dispute_resolved_by_arbiters(&env, project_id, &project, &ruling_arbiters);
     }
 
@@ -1258,6 +1278,7 @@ impl TrustPayEscrow {
                         client_amount,
                         freelancer_amount,
                         platform,
+                        &proposal.votes,
                     );
                     staking::on_dispute_resolved_by_arbiters(
                         &env,
@@ -1340,7 +1361,7 @@ impl TrustPayEscrow {
             .expect("Resolution amount overflow");
         assert!(total == project.remaining_amount, "Settlement must equal remaining amount");
 
-        execute_dispute_settlement(&env, project_id, client_amount, freelancer_amount, None);
+        execute_dispute_settlement(&env, project_id, client_amount, freelancer_amount, None, &Vec::new(&env));
         staking::on_dispute_resolved_by_arbiters(&env, project_id, &project, &Vec::new(&env));
     }
 
@@ -1379,12 +1400,14 @@ impl TrustPayEscrow {
             (project.remaining_amount, 0)
         };
 
+        // No arbiter ruled, so no arbiter fee is charged on a timeout settlement.
         execute_dispute_settlement(
             &env,
             project_id,
             client_amount,
             freelancer_amount,
             platform,
+            &Vec::new(&env),
         );
 
         staking::on_dispute_timeout_slash(&env, project_id, &project);
@@ -1432,6 +1455,7 @@ fn execute_dispute_settlement(
     client_amount: i128,
     freelancer_amount: i128,
     _platform: Option<Address>,
+    fee_arbiters: &Vec<Address>,
 ) {
     let mut project: Project = env.storage().persistent().get(&DataKey::Project(project_id)).unwrap();
     assert!(project.state == ProjectState::Disputed, "Project is not disputed");
@@ -1444,12 +1468,47 @@ fn execute_dispute_settlement(
 
     project.remaining_amount = project.remaining_amount.checked_sub(total_resolution).expect("Underflow");
 
-    if client_amount > 0 {
-        push_or_escrow_payout(env, &project.token, &project.client, client_amount);
+    // Optional capped arbiter fee, charged pro-rata to both sides and split evenly across the
+    // arbiters who ruled. client_net + freelancer_net + fee always equals total_resolution.
+    let fee_bps: u32 = env
+        .storage()
+        .persistent()
+        .get(&DataKey::ArbiterFeeBps(project_id))
+        .unwrap_or(0);
+    let mut client_net = client_amount;
+    let mut freelancer_net = freelancer_amount;
+    if fee_bps > 0 && fee_arbiters.len() > 0 && total_resolution > 0 {
+        let fee_total = total_resolution
+            .checked_mul(fee_bps as i128)
+            .expect("Fee overflow")
+            / 10_000;
+        let client_fee = fee_total
+            .checked_mul(client_amount)
+            .expect("Fee overflow")
+            / total_resolution;
+        let freelancer_fee = fee_total.checked_sub(client_fee).expect("Fee underflow");
+        client_net = client_amount.checked_sub(client_fee).expect("Fee underflow");
+        freelancer_net = freelancer_amount.checked_sub(freelancer_fee).expect("Fee underflow");
+
+        let count = fee_arbiters.len() as i128;
+        let share = fee_total / count;
+        let remainder = fee_total - share * count;
+        let mut first = true;
+        for arbiter in fee_arbiters.iter() {
+            let payout = if first { share + remainder } else { share };
+            first = false;
+            if payout > 0 {
+                push_or_escrow_payout(env, &project.token, &arbiter, payout);
+            }
+        }
     }
-    if freelancer_amount > 0 {
+
+    if client_net > 0 {
+        push_or_escrow_payout(env, &project.token, &project.client, client_net);
+    }
+    if freelancer_net > 0 {
         let freelancer = project.freelancer.as_ref().expect("Freelancer not assigned yet");
-        push_or_escrow_payout(env, &project.token, freelancer, freelancer_amount);
+        push_or_escrow_payout(env, &project.token, freelancer, freelancer_net);
     }
 
     let mut total_out = total_resolution;
@@ -1481,7 +1540,7 @@ fn execute_dispute_settlement(
 
     env.events().publish(
         (symbol_short!("project"), symbol_short!("resolved")),
-        (project_id, client_amount, freelancer_amount),
+        (project_id, client_net, freelancer_net),
     );
 }
 
