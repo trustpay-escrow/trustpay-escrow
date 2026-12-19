@@ -28,6 +28,7 @@ import { getOpenApiSpec, renderApiDocsHtml } from './docs/openapi.js';
 
 export const app = express();
 app.set('trust proxy', 1);
+app.set('query parser', 'extended');
 
 const corsOptions: cors.CorsOptions = {
   origin: (origin, callback) => {
@@ -102,16 +103,23 @@ if (env.nodeEnv !== 'production') {
 }
 
 // Feature Domain Module Routes
-app.use('/api/analytics', analyticsRouter);
-app.use('/api/auth', authLimiter, authRouter);
-app.use('/api/projects', projectsRouter);
-app.use('/api/milestones', milestonesRouter);
-app.use('/api/users', usersRouter);
-app.use('/api/proposals', proposalsRouter);
-app.use('/api/notifications', notificationsRouter);
-app.use('/api/disputes', disputesRouter);
-app.use('/api/blend', blendRouter);
-app.use('/api', messageRouter);
+export const apiRouters = [
+  ['/api/analytics', analyticsRouter],
+  ['/api/auth', authRouter],
+  ['/api/projects', projectsRouter],
+  ['/api/milestones', milestonesRouter],
+  ['/api/users', usersRouter],
+  ['/api/proposals', proposalsRouter],
+  ['/api/notifications', notificationsRouter],
+  ['/api/disputes', disputesRouter],
+  ['/api/blend', blendRouter],
+  ['/api', messageRouter],
+] as const;
+
+for (const [path, router] of apiRouters) {
+  if (path === '/api/auth') app.use(path, authLimiter, router);
+  else app.use(path, router);
+}
 
 // Health Check Endpoint (fast liveness)
 app.get('/health', (_req, res) => {
@@ -178,8 +186,14 @@ app.get('/health/ready', async (_req, res) => {
   });
 });
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Route not found' });
+});
+
 // Centralized Catch-All Error Handler Middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(err);
+
   const requestId = getRequestId();
   const statusCode = err instanceof AppError ? err.statusCode : err.status || err.statusCode || 500;
   logger.error(`Unhandled error: ${err.message}`, {

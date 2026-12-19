@@ -1,6 +1,21 @@
 import { randomUUID } from 'crypto';
 import { logger } from '../../shared/utils/logger.js';
-import { buildProjectLink, createNotification } from '../notifications/notification.service.js';
+import { buildProjectLink, createNotification, dispatchNotification, getUserNotificationPreferences, type NotificationInterval } from '../notifications/notification.service.js';
+import { milestoneRepository } from '../../shared/repositories/index.js';
+import {
+  distributedLock,
+  DistributedLockManager,
+  type LockLease,
+} from '../../shared/utils/distributedLock.js';
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface ReminderWindow {
+  interval: NotificationInterval;
+  marker: number;
+  maxHoursRemaining: number;
+  buildCopy: (milestoneTitle: string, projectTitle: string) => { title: string; message: string };
+}
 
 /** Ordered from most urgent to earliest so the most urgent eligible enabled window wins. */
 export const TIMELOCK_REMINDER_WINDOWS: ReminderWindow[] = [
@@ -42,20 +57,27 @@ export const TIMELOCK_REMINDER_WINDOWS: ReminderWindow[] = [
   },
 ];
 
-async function enrichMilestonesWithProjects(milestones: any[]): Promise<any[]> {
-  if (!milestones || milestones.length === 0) return [];
+export const AUTO_RELEASE_LOCK_KEY = 'trustpay:lock:auto-release';
+const DEFAULT_LOCK_TTL_MS = 10 * 60 * 1000;
 
-  const projectIds = [...new Set(milestones.map((m) => m.project_id).filter(Boolean))];
-  if (projectIds.length === 0) return milestones;
+export interface AutoReleaseLockOptions {
+  lockManager?: DistributedLockManager;
+  lockKey?: string;
+  lockTtlMs?: number;
+  ownerToken?: string;
+}
 
-  const { data: projects, error: pErr } = await supabase
-    .from('projects')
-    .select('id, title, client_id, freelancer_id')
-    .in('id', projectIds);
+export const checkAndProcessTimelockReminders = async (
+  options?: AutoReleaseLockOptions
+): Promise<boolean> => {
+  const lockManager = options?.lockManager ?? distributedLock;
+  const lockKey = options?.lockKey ?? AUTO_RELEASE_LOCK_KEY;
+  const lockTtlMs = options?.lockTtlMs ?? DEFAULT_LOCK_TTL_MS;
+  const ownerToken = options?.ownerToken ?? randomUUID();
 
-  if (pErr || !projects) {
-    logger.error('Error fetching projects for milestones enrichment:', pErr);
-    return milestones;
+  const lease = await lockManager.acquireOrRenew(lockKey, ownerToken, lockTtlMs);
+  if (!lease) {
+    return false;
   }
 
   try {
@@ -105,7 +127,7 @@ async function enrichMilestonesWithProjects(milestones: any[]): Promise<any[]> {
       if (selectedWindow) {
         const { title, message } = selectedWindow.buildCopy(milestone.title, projectTitle);
 
-        await createNotification({
+        await dispatchNotification({
           recipient_address: clientAddress,
           sender_address: milestone.projects?.freelancer?.stellar_address || undefined,
           project_id: milestone.project_id,
@@ -113,12 +135,13 @@ async function enrichMilestonesWithProjects(milestones: any[]): Promise<any[]> {
           title,
           message,
           link: buildProjectLink(milestone.project_id),
+          interval: selectedWindow.interval,
         });
 
-        await supabase
-          .from('milestones')
-          .update({ last_reminder_day: selectedWindow.marker })
-          .eq('id', milestone.id);
+        await milestoneRepository.updateLastReminderDay(
+          milestone.id,
+          selectedWindow.marker
+        );
 
         logger.info(
           `Sent '${selectedWindow.interval}' timelock reminder (marker ${selectedWindow.marker}) to client for milestone ${milestone.id}`

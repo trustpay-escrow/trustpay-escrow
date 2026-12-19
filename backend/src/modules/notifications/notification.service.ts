@@ -1,5 +1,4 @@
 import { supabase } from '../../config/supabase.js';
-import { env } from '../../config/env.js';
 import { redisCache } from '../../config/redis.js';
 import { logger } from '../../shared/utils/logger.js';
 import { realtimeService } from '../../services/realtime.service.js';
@@ -92,7 +91,7 @@ export async function sendTelegramAlert(
   text: string,
   options: { timeoutMs?: number; maxAttempts?: number; retryDelayMs?: number } = {}
 ): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN || env.telegramBotToken;
+  const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token || !chatId.trim()) {
     return false;
   }
@@ -158,69 +157,61 @@ export function buildProjectLink(projectId: string): string {
   return `/projects/${projectId}`;
 }
 
-export function buildProjectLink(projectId: string): string {
-  return `/projects/${projectId}`;
+export async function dispatchNotification(input: CreateNotificationInput) {
+  if (!input.recipient_address || !input.title || !input.message) {
+    logger.warn('Skipping notification creation: missing required fields');
+    return null;
+  }
+
+  const recipientAddress = canonicalAddress(input.recipient_address);
+  const senderAddress = input.sender_address ? canonicalAddress(input.sender_address) : null;
+  const prefs = await getUserNotificationPreferences(recipientAddress);
+
+  if (input.interval && !prefs.intervals[input.interval]) return null;
+
+  let createdNotification = null;
+  if (prefs.channels.in_app) {
+    const { data, error } = await supabase
+      .from('notifications')
+      .insert([{
+        recipient_address: recipientAddress,
+        sender_address: senderAddress,
+        project_id: input.project_id || null,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        link: input.link || null,
+        is_read: false,
+      }])
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    createdNotification = data;
+    try {
+      realtimeService.broadcastToUser(recipientAddress, 'notification', data);
+    } catch (error) {
+      logger.warn('Failed to broadcast notification via SSE:', error);
+    }
+  }
+
+  if (prefs.channels.telegram && prefs.telegramChatId) {
+    const formatted = [
+      `🔔 ${input.title}`,
+      input.message,
+      input.link ? `Link: ${input.link}` : null,
+    ].filter(Boolean).join('\n');
+    await sendTelegramAlert(prefs.telegramChatId, formatted);
+  }
+
+  return createdNotification;
 }
 
 export async function createNotification(input: CreateNotificationInput) {
   try {
-    if (!input.recipient_address || !input.title || !input.message) {
-      logger.warn('Skipping notification creation: missing required fields', input);
-      return null;
-    }
-
-    const recipientAddress = canonicalAddress(input.recipient_address);
-    const senderAddress = input.sender_address ? canonicalAddress(input.sender_address) : null;
-
-    const { data, error } = await supabase
-      .from('notifications')
-      .insert([
-        {
-          recipient_address: recipientAddress,
-          sender_address: senderAddress,
-          project_id: input.project_id || null,
-          type: input.type,
-          title: input.title,
-          message: input.message,
-          link: input.link || null,
-          is_read: false,
-        },
-      ])
-      .select('*')
-      .single();
-
-    // Gate timelock interval reminders by the user's saved interval toggle (#367).
-    if (input.interval && prefs.intervals[input.interval] === false) {
-      logger.info(
-        `Skipping '${input.interval}' notification for ${input.recipient_address}: interval muted in preferences`
-      );
-      return null;
-    }
-
-    logger.info(`Notification created successfully for recipient ${recipientAddress}: ${input.title}`);
-
-    // Push notification in real time to connected SSE clients for this user
-    try {
-      realtimeService.broadcastToUser(recipientAddress, 'notification', data);
-    } catch (sseErr) {
-      logger.warn('Failed to broadcast notification via SSE:', sseErr);
-    }
-
-    // Dispatch outbound Telegram alert when enabled & configured (#367).
-    if (prefs.channels.telegram && prefs.telegramChatId) {
-      const formatted = [
-        `🔔 ${input.title}`,
-        input.message,
-        input.link ? `Link: ${input.link}` : null,
-      ]
-        .filter(Boolean)
-        .join('\n');
-      await sendTelegramAlert(prefs.telegramChatId, formatted);
-    }
-
-    return createdNotification;
-  } catch (err) {
-    logger.error('Unexpected error creating notification:', err);
+    return await dispatchNotification(input);
+  } catch (error) {
+    logger.error('Unexpected error creating notification:', error);
     return null;
   }
 }

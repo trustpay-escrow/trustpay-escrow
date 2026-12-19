@@ -360,6 +360,19 @@ export function generateOpenApiSpec(options: { serverUrl?: string } = {}): OpenA
         },
       },
 
+      '/api/projects/{id}/audit-log': {
+        get: {
+          tags: ['Projects'],
+          summary: 'Fetch project lifecycle audit entries and chain integrity status',
+          security: OPTIONAL_SEP10_SECURITY,
+          parameters: [pathParam('id', 'Project UUID')],
+          responses: {
+            '200': jsonResponse('Ordered audit entries and chainValid integrity flag'),
+            '404': errorResponse('Project not found or private project is inaccessible'),
+          },
+        },
+      },
+
       '/api/projects/{id}/files/upload-url': {
         post: {
           tags: ['Projects'],
@@ -926,10 +939,10 @@ function walkExpressStack(stack: any[], prefix: string, out: DiscoveredRoute[]):
  * Introspects a mounted Express application and returns every registered `{ method, path }`
  * normalized to OpenAPI path template syntax (e.g. `/api/projects/{id}`).
  */
-export function extractExpressRoutes(expressApp: unknown): DiscoveredRoute[] {
+export function extractExpressRoutes(expressApp: unknown, prefix = ''): DiscoveredRoute[] {
   const appAny = expressApp as any;
-  const stack: any[] = appAny?._router?.stack ?? appAny?.router?.stack ?? [];
+  const stack: any[] = appAny?._router?.stack ?? appAny?.router?.stack ?? appAny?.stack ?? [];
   const discovered: DiscoveredRoute[] = [];
-  walkExpressStack(stack, '', discovered);
+  walkExpressStack(stack, prefix, discovered);
   return discovered;
 }

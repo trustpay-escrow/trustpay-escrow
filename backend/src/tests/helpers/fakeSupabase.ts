@@ -62,6 +62,10 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
     this.filters.push((r) => (val === null ? r[col] === null || r[col] === undefined : r[col] === val));
     return this;
   }
+  not(col: string, op: 'is', val: any) {
+    this.filters.push((r) => (val === null ? r[col] != null : r[col] !== val));
+    return this;
+  }
   order() {
     return this;
   }
@@ -85,7 +89,16 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
     const out = { ...row };
     for (const [, alias, fk] of this.columns.matchAll(RELATION_RE)) {
       const related = this.db.table(alias).find((r) => r.id === row[fk]);
-      out[alias] = related ? { ...related } : null;
+      if (alias === 'projects' && related && this.columns.includes('client:client_id(')) {
+        const users = this.db.table('users');
+        out[alias] = {
+          ...related,
+          client: users.find((user) => user.id === related.client_id) ?? null,
+          freelancer: users.find((user) => user.id === related.freelancer_id) ?? null,
+        };
+      } else {
+        out[alias] = related ? { ...related } : null;
+      }
     }
     return out;
   }

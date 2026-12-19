@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { app } from '../app.js';
+import { apiRouters, app } from '../app.js';
 import {
   extractExpressRoutes,
   generateOpenApiSpec,
@@ -82,7 +82,9 @@ describe('OpenAPI 3.1 Specification & Express Route Contract Tests (#482)', () =
     expect(res.status).toBe(200);
     const spec = res.body;
 
-    const mountedRoutes = extractExpressRoutes(app);
+    const mountedRoutes = apiRouters.flatMap(([prefix, router]) =>
+      extractExpressRoutes(router, prefix),
+    );
     expect(mountedRoutes.length).toBeGreaterThanOrEqual(30);
 
     const missingRoutes: string[] = [];
