@@ -860,6 +860,54 @@ impl TrustPayEscrow {
         );
     }
 
+    /// Releases part of a Submitted milestone to the freelancer and moves the unpaid remainder
+    /// into `InRevision`, resetting `submitted_at` so the 7-day auto-release timer restarts.
+    pub fn approve_partial_milestone(
+        env: Env,
+        project_id: u64,
+        milestone_index: u32,
+        release_amount: i128,
+    ) {
+        let mut project: Project = env.storage().persistent().get(&DataKey::Project(project_id)).unwrap();
+
+        project.client.require_auth();
+        assert!(project.state == ProjectState::Active, "Project is not active");
+
+        let mut milestone = project.milestones.get(milestone_index).unwrap();
+        assert!(milestone.state == MilestoneState::Submitted, "Milestone not submitted");
+        assert!(
+            release_amount > 0 && release_amount < milestone.amount,
+            "Partial release must be between 0 and the milestone amount"
+        );
+
+        milestone.amount = milestone
+            .amount
+            .checked_sub(release_amount)
+            .expect("Milestone amount underflow");
+        milestone.state = MilestoneState::InRevision;
+        milestone.submitted_at = 0; // Resets 7-day auto-release timelock
+        project.milestones.set(milestone_index, milestone);
+
+        assert!(project.remaining_amount >= release_amount, "Insufficient escrow balance");
+        project.remaining_amount = project
+            .remaining_amount
+            .checked_sub(release_amount)
+            .expect("Remaining balance underflow");
+
+        let freelancer = project.freelancer.as_ref().expect("Freelancer not assigned yet");
+        push_or_escrow_payout(&env, &project.token, freelancer, release_amount);
+
+        sub_locked_liability(&env, &project.token, release_amount);
+        assert_token_solvency(&env, &project.token);
+
+        env.storage().persistent().set(&DataKey::Project(project_id), &project);
+
+        env.events().publish(
+            (symbol_short!("milestone"), symbol_short!("part_app")),
+            (project_id, milestone_index, release_amount),
+        );
+    }
+
     /// Atomically approves and settles up to `MAX_BATCH_APPROVALS` (20) submitted milestones
     /// across one or multiple projects owned by `client` in a single transaction.
     /// Coalesces storage reads/writes and payouts per project while emitting individual

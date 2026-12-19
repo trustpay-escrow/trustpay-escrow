@@ -2392,3 +2392,88 @@ fn test_arbiter_14_day_inactivity_slashing_accounting() {
 
 
 
+
+#[test]
+fn test_approve_partial_milestone_then_resubmit_and_complete() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(1_000);
+
+    let contract_id = env.register_contract(None, TrustPayEscrow);
+    let escrow_client = TrustPayEscrowClient::new(&env, &contract_id);
+
+    let client_addr = Address::generate(&env);
+    let freelancer_addr = Address::generate(&env);
+    let arbiter_addr = Address::generate(&env);
+
+    let token_admin = Address::generate(&env);
+    let token_contract = env.register_stellar_asset_contract(token_admin);
+    token::StellarAssetClient::new(&env, &token_contract).mint(&client_addr, &1000);
+    let token_client = token::Client::new(&env, &token_contract);
+
+    let mut amounts = Vec::new(&env);
+    amounts.push_back(1000);
+
+    let p_id = escrow_client.create_project(
+        &client_addr,
+        &Some(freelancer_addr.clone()),
+        &arbiter_addr,
+        &token_contract,
+        &amounts,
+        &false,
+    );
+
+    let hash = String::from_str(&env, "ipfs://QmPartialMilestone");
+    escrow_client.submit_milestone(&p_id, &0, &hash);
+
+    // Release 600 of 1,000 immediately; the unpaid 400 moves to InRevision.
+    escrow_client.approve_partial_milestone(&p_id, &0, &600);
+    assert_eq!(token_client.balance(&freelancer_addr), 600);
+    let project = escrow_client.get_project(&p_id);
+    let milestone = project.milestones.get(0).unwrap();
+    assert_eq!(milestone.amount, 400);
+    assert_eq!(milestone.state, MilestoneState::InRevision);
+    assert_eq!(milestone.submitted_at, 0);
+    assert_eq!(project.remaining_amount, 400);
+    assert_eq!(project.state, ProjectState::Active);
+
+    // Resubmit and approve the remaining balance to complete the project.
+    escrow_client.submit_milestone(&p_id, &0, &hash);
+    escrow_client.approve_milestone(&p_id, &0, &None);
+    assert_eq!(token_client.balance(&freelancer_addr), 1000);
+    let project = escrow_client.get_project(&p_id);
+    assert_eq!(project.remaining_amount, 0);
+    assert_eq!(project.state, ProjectState::Completed);
+}
+
+#[test]
+#[should_panic(expected = "Partial release must be between 0 and the milestone amount")]
+fn test_approve_partial_milestone_rejects_full_amount() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register_contract(None, TrustPayEscrow);
+    let escrow_client = TrustPayEscrowClient::new(&env, &contract_id);
+
+    let client_addr = Address::generate(&env);
+    let freelancer_addr = Address::generate(&env);
+    let arbiter_addr = Address::generate(&env);
+
+    let token_admin = Address::generate(&env);
+    let token_contract = env.register_stellar_asset_contract(token_admin);
+    token::StellarAssetClient::new(&env, &token_contract).mint(&client_addr, &1000);
+
+    let mut amounts = Vec::new(&env);
+    amounts.push_back(1000);
+
+    let p_id = escrow_client.create_project(
+        &client_addr,
+        &Some(freelancer_addr),
+        &arbiter_addr,
+        &token_contract,
+        &amounts,
+        &false,
+    );
+    escrow_client.submit_milestone(&p_id, &0, &String::from_str(&env, "ipfs://QmFull"));
+    escrow_client.approve_partial_milestone(&p_id, &0, &1000);
+}
