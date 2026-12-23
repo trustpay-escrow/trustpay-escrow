@@ -261,21 +261,26 @@ npx tsx scripts/seed-and-verify.ts
 ### 1. Smart Contract Build & Deployment
 
 ```bash
-# Navigate to the contract directory
-cd contracts/trustpay-escrow
+# Run tests and build from the repository root using the workspace Cargo.lock
+cargo test --locked
+make -C contracts/trustpay-escrow build
 
-# Run unit tests
-cargo test
+# With Node.js 24 installed, run the ABI check and enforce the size budget
+npm ci --prefix frontend --legacy-peer-deps --ignore-scripts
+make -C contracts/trustpay-escrow check-wasm
 
-# Build WASM binary
-stellar contract build
-
-# Deploy contract to Stellar Testnet
+# Deploy the verified workspace build to Stellar Testnet
 stellar contract deploy \
   --wasm target/wasm32v1-none/release/trustpay_escrow.wasm \
   --source <your-funded-identity> \
   --network testnet
 ```
+
+To build with the Stellar CLI, run `stellar contract build -- --locked` from
+`contracts/trustpay-escrow`. The ABI check requires a valid
+`contractspecv0` section with the expected escrow query and payout signatures.
+Pull request CI reports WASM size failures as advisory. Push CI and
+`make check-wasm` enforce the budget of fewer than 49,152 bytes (48 KiB).
 
 ### 2. Backend API Setup
 

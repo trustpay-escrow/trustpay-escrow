@@ -2876,3 +2876,161 @@ fn test_two_step_admin_transfer_and_pause_only_blocks_new_escrows() {
 }
 
 
+
+#[test]
+fn project_queries_handle_missing_ids_and_review_deadline() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(TrustPayEscrow, ());
+    let escrow = TrustPayEscrowClient::new(&env, &contract_id);
+    let client = Address::generate(&env);
+    let freelancer = Address::generate(&env);
+    let arbiter = Address::generate(&env);
+    let asset = env
+        .register_stellar_asset_contract_v2(Address::generate(&env))
+        .address();
+    token::StellarAssetClient::new(&env, &asset).mint(&client, &100);
+
+    assert_eq!(escrow.get_project_count(), 0);
+    assert_eq!(escrow.get_project_opt(&1), None);
+    assert!(escrow.get_projects_batch(&Vec::new(&env)).is_empty());
+    assert!(!escrow.can_auto_release(&1, &0));
+
+    let id = escrow.create_project(
+        &client,
+        &Some(freelancer.clone()),
+        &arbiter,
+        &asset,
+        &Vec::from_array(&env, [100_i128]),
+        &false,
+    );
+    assert_eq!(escrow.get_project_count(), 1);
+    let project = escrow.get_project_opt(&id).unwrap();
+    let ids = Vec::from_array(&env, [id + 1, id, id]);
+    assert_eq!(
+        escrow.get_projects_batch(&ids),
+        Vec::from_array(&env, [None, Some(project.clone()), Some(project)]),
+    );
+    assert_eq!(
+        escrow
+            .get_projects_batch(&Vec::from_array(&env, [id; 25]))
+            .len(),
+        25
+    );
+    assert_eq!(
+        escrow.try_get_projects_batch(&Vec::from_array(&env, [id; 26])),
+        Err(Ok(ProjectQueryError::BatchTooLarge)),
+    );
+    assert!(!escrow.can_auto_release(&id, &0));
+
+    env.ledger().with_mut(|ledger| ledger.timestamp = 100);
+    escrow.submit_milestone(&id, &0, &String::from_str(&env, "deliverable"));
+    env.ledger()
+        .with_mut(|ledger| ledger.timestamp = 100 + 604_799);
+    assert!(!escrow.can_auto_release(&id, &0));
+    env.ledger()
+        .with_mut(|ledger| ledger.timestamp = 100 + 604_800);
+    assert!(escrow.can_auto_release(&id, &0));
+    assert!(!escrow.can_auto_release(&id, &1));
+    escrow.raise_dispute(&client, &id);
+    assert!(!escrow.can_auto_release(&id, &0));
+}
+
+#[test]
+fn payout_address_changes_destination_and_preserves_signer() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+    use soroban_sdk::IntoVal;
+
+    let env = Env::default();
+    let contract_id = env.register(TrustPayEscrow, ());
+    let escrow = TrustPayEscrowClient::new(&env, &contract_id);
+    let client = Address::generate(&env);
+    let freelancer = Address::generate(&env);
+    let arbiter = Address::generate(&env);
+    let vault = Address::generate(&env);
+    let asset = env
+        .register_stellar_asset_contract_v2(Address::generate(&env))
+        .address();
+    let token = token::Client::new(&env, &asset);
+    env.mock_all_auths();
+    token::StellarAssetClient::new(&env, &asset).mint(&client, &400);
+
+    let id = escrow.create_project(
+        &client,
+        &Some(freelancer.clone()),
+        &arbiter,
+        &asset,
+        &Vec::from_array(&env, [100_i128; 3]),
+        &false,
+    );
+    let beneficiary = Some(vault.clone());
+    let set_invoke = MockAuthInvoke {
+        contract: &contract_id,
+        fn_name: "set_payout_address",
+        args: (id, beneficiary.clone()).into_val(&env),
+        sub_invokes: &[],
+    };
+    assert!(escrow
+        .mock_auths(&[MockAuth {
+            address: &client,
+            invoke: &set_invoke,
+        }])
+        .try_set_payout_address(&id, &beneficiary)
+        .is_err());
+    escrow
+        .mock_auths(&[MockAuth {
+            address: &freelancer,
+            invoke: &set_invoke,
+        }])
+        .set_payout_address(&id, &beneficiary);
+
+    let deliverable = String::from_str(&env, "deliverable");
+    let submit_invoke = MockAuthInvoke {
+        contract: &contract_id,
+        fn_name: "submit_milestone",
+        args: (id, 0_u32, deliverable.clone()).into_val(&env),
+        sub_invokes: &[],
+    };
+    assert!(escrow
+        .mock_auths(&[MockAuth {
+            address: &vault,
+            invoke: &submit_invoke,
+        }])
+        .try_submit_milestone(&id, &0, &deliverable)
+        .is_err());
+    escrow
+        .mock_auths(&[MockAuth {
+            address: &freelancer,
+            invoke: &submit_invoke,
+        }])
+        .submit_milestone(&id, &0, &deliverable);
+
+    let escrow = escrow.mock_all_auths();
+    escrow.approve_milestone(&id, &0, &None);
+    escrow.submit_milestone(&id, &1, &deliverable);
+    env.ledger().with_mut(|ledger| ledger.timestamp += 604_800);
+    escrow.auto_release_milestone(&id, &1, &None);
+    assert_eq!(token.balance(&vault), 200);
+    assert_eq!(token.balance(&freelancer), 0);
+
+    escrow.raise_dispute(&client, &id);
+    escrow.resolve_dispute(&id, &25, &75, &None);
+    assert_eq!(token.balance(&freelancer), 0);
+    assert_eq!(token.balance(&vault), 275);
+
+    let next_id = escrow.create_project(
+        &client,
+        &Some(freelancer.clone()),
+        &arbiter,
+        &asset,
+        &Vec::from_array(&env, [100_i128]),
+        &false,
+    );
+    escrow.set_payout_address(&next_id, &Some(vault.clone()));
+    escrow.raise_dispute(&client, &next_id);
+    escrow.set_payout_address(&next_id, &None);
+    escrow.resolve_dispute(&next_id, &25, &75, &None);
+    assert_eq!(token.balance(&freelancer), 75);
+    assert_eq!(token.balance(&client), 50);
+    assert_eq!(token.balance(&vault), 275);
+}

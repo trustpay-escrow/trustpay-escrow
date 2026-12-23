@@ -45,20 +45,31 @@ jobs:
       - name: Install Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32v1-none
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Run Cargo Tests
-        run: |
-          cd contracts/trustpay-escrow
-          cargo test
+      - name: Run locked Cargo tests
+        run: cargo test --locked
 
-      - name: Build WASM Target
-        run: |
-          cd contracts/trustpay-escrow
-          cargo build --target wasm32-unknown-unknown --release
+      - name: Set up Node.js for ABI verification
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install the locked Stellar SDK
+        working-directory: frontend
+        run: npm ci --legacy-peer-deps --ignore-scripts
+
+      - name: Build release WASM and verify its ABI
+        run: make -C contracts/trustpay-escrow check-wasm-abi
+
+      - name: Check release WASM size budget
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        run: make -C contracts/trustpay-escrow check-wasm-size
 
   backend:
     name: Express API Backend (Node / TS)

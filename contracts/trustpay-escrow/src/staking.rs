@@ -34,11 +34,7 @@ pub(crate) fn configure_arbiter_staking(
     min_arbiter_stake: i128,
     inactivity_slash_bps: u32,
 ) {
-    let admin: Address = env
-        .storage()
-        .instance()
-        .get(&DataKey::Admin)
-        .expect("Admin not set");
+    let admin = crate::require_admin(env).expect("Admin not set");
     admin.require_auth();
 
     assert!(
@@ -108,8 +104,8 @@ pub(crate) fn stake_arbiter(env: &Env, arbiter: Address, amount: i128) {
     );
 
     transfer_in_and_verify_delta(env, &config.stake_token, &arbiter, amount);
-    add_locked_liability(env, &config.stake_token, amount).expect("Locked liability overflow");
-    assert_token_solvency(env, &config.stake_token).expect("Token insolvency");
+    add_locked_liability(env, &config.stake_token, amount).expect("Invalid liability");
+    assert_token_solvency(env, &config.stake_token).expect("Insufficient balance");
 
     bond.staked_amount = new_staked;
     env.storage()
@@ -186,9 +182,8 @@ pub(crate) fn finalize_unstake(env: &Env, arbiter: Address) -> i128 {
 
     let token_client = token::Client::new(env, &config.stake_token);
     token_client.transfer(&env.current_contract_address(), &arbiter, &withdraw_amount);
-    sub_locked_liability(env, &config.stake_token, withdraw_amount)
-        .expect("Locked liability underflow");
-    assert_token_solvency(env, &config.stake_token).expect("Token insolvency");
+    sub_locked_liability(env, &config.stake_token, withdraw_amount).expect("Invalid liability");
+    assert_token_solvency(env, &config.stake_token).expect("Insufficient balance");
 
     env.events().publish(
         (symbol_short!("arbiter"), symbol_short!("withdrawn")),
@@ -330,8 +325,7 @@ pub(crate) fn on_dispute_timeout_slash(env: &Env, project_id: u64, project: &Pro
                                 .checked_add(slash_amount)
                                 .expect("Slashed total overflow");
 
-                            let treasury = treasury_recipient(env)
-                                .expect("Treasury is not configured");
+                            let treasury = treasury_recipient(env).expect("Treasury not set");
                             let token_client = token::Client::new(env, &config.stake_token);
                             token_client.transfer(
                                 &env.current_contract_address(),
@@ -339,9 +333,9 @@ pub(crate) fn on_dispute_timeout_slash(env: &Env, project_id: u64, project: &Pro
                                 &slash_amount,
                             );
                             sub_locked_liability(env, &config.stake_token, slash_amount)
-                                .expect("Locked liability underflow");
+                                .expect("Invalid liability");
                             assert_token_solvency(env, &config.stake_token)
-                                .expect("Token insolvency");
+                                .expect("Insufficient balance");
 
                             if bond.staked_amount < config.min_arbiter_stake {
                                 remove_from_approved_arbiters(env, &arbiter);
@@ -382,11 +376,7 @@ fn mul_bps(amount: i128, bps: u32) -> i128 {
 }
 
 fn add_to_approved_arbiters(env: &Env, arbiter: &Address) {
-    let mut list: Vec<Address> = env
-        .storage()
-        .instance()
-        .get(&DataKey::ApprovedArbiters)
-        .unwrap_or_else(|| Vec::new(env));
+    let mut list = crate::TrustPayEscrow::get_approved_arbiters(env.clone());
     if !contains_address(&list, arbiter) {
         assert!(
             list.len() < MAX_APPROVED_ARBITERS,
@@ -401,11 +391,7 @@ fn add_to_approved_arbiters(env: &Env, arbiter: &Address) {
 }
 
 fn remove_from_approved_arbiters(env: &Env, arbiter: &Address) {
-    let list: Vec<Address> = env
-        .storage()
-        .instance()
-        .get(&DataKey::ApprovedArbiters)
-        .unwrap_or_else(|| Vec::new(env));
+    let list = crate::TrustPayEscrow::get_approved_arbiters(env.clone());
     let mut new_list = Vec::new(env);
     for existing in list.iter() {
         if existing != *arbiter {

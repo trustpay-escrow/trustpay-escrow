@@ -57,6 +57,7 @@ export enum ContractErrorCode {
   CancellationCounterpartyUnauthorized = 47,
   NoFundsToRefund = 48,
   AlreadyVoted = 49,
+  TokenNotAllowed = 50,
 }
 
 export interface ErrorDefinition {
@@ -472,6 +473,14 @@ export const KNOWN_CONTRACT_ERRORS: Record<number, ErrorDefinition> = {
     message: 'This arbiter has already voted on the current dispute ruling.',
     suggestedFix: 'Wait for a different arbiter to submit their vote.',
     category: 'auth',
+  },
+  [ContractErrorCode.TokenNotAllowed]: {
+    code: 50,
+    name: 'TokenNotAllowed',
+    title: 'Token Not Allowed',
+    message: 'This token is outside the escrow contract’s allowlist.',
+    suggestedFix: 'Choose a token supported by the escrow contract.',
+    category: 'state',
   },
 };
 
