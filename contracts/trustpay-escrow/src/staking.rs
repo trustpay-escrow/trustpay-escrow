@@ -41,7 +41,10 @@ pub(crate) fn configure_arbiter_staking(
         .expect("Admin not set");
     admin.require_auth();
 
-    assert!(min_arbiter_stake > 0, "Minimum arbiter stake must be positive");
+    assert!(
+        min_arbiter_stake > 0,
+        "Minimum arbiter stake must be positive"
+    );
     assert!(
         inactivity_slash_bps <= SLASH_BPS_DENOMINATOR,
         "Inactivity slash bps cannot exceed 10000"
@@ -79,8 +82,8 @@ pub(crate) fn stake_arbiter(env: &Env, arbiter: Address, amount: i128) {
     arbiter.require_auth();
     assert!(amount > 0, "Stake amount must be positive");
 
-    let config: ArbiterStakingConfig = get_arbiter_staking_config(env)
-        .expect("Arbiter staking not configured");
+    let config: ArbiterStakingConfig =
+        get_arbiter_staking_config(env).expect("Arbiter staking not configured");
 
     let mut bond: ArbiterBond = get_arbiter_info(env, &arbiter).unwrap_or(ArbiterBond {
         staked_amount: 0,
@@ -124,10 +127,9 @@ pub(crate) fn stake_arbiter(env: &Env, arbiter: Address, amount: i128) {
 pub(crate) fn request_unstake(env: &Env, arbiter: Address) {
     arbiter.require_auth();
 
-    let config: ArbiterStakingConfig = get_arbiter_staking_config(env)
-        .expect("Arbiter staking not configured");
-    let mut bond: ArbiterBond =
-        get_arbiter_info(env, &arbiter).expect("Arbiter bond not found");
+    let config: ArbiterStakingConfig =
+        get_arbiter_staking_config(env).expect("Arbiter staking not configured");
+    let mut bond: ArbiterBond = get_arbiter_info(env, &arbiter).expect("Arbiter bond not found");
 
     assert!(bond.staked_amount > 0, "No staked balance to unstake");
     assert!(
@@ -159,10 +161,9 @@ pub(crate) fn request_unstake(env: &Env, arbiter: Address) {
 pub(crate) fn finalize_unstake(env: &Env, arbiter: Address) -> i128 {
     arbiter.require_auth();
 
-    let config: ArbiterStakingConfig = get_arbiter_staking_config(env)
-        .expect("Arbiter staking not configured");
-    let mut bond: ArbiterBond =
-        get_arbiter_info(env, &arbiter).expect("Arbiter bond not found");
+    let config: ArbiterStakingConfig =
+        get_arbiter_staking_config(env).expect("Arbiter staking not configured");
+    let mut bond: ArbiterBond = get_arbiter_info(env, &arbiter).expect("Arbiter bond not found");
 
     assert!(bond.unstake_unlock_at > 0, "No unstake request pending");
     assert!(
@@ -318,8 +319,7 @@ pub(crate) fn on_dispute_timeout_slash(env: &Env, project_id: u64, project: &Pro
             if !voted && bond.staked_amount > 0 {
                 if let Some(ref config) = config_opt {
                     if config.inactivity_slash_bps > 0 {
-                        let slash_amount =
-                            mul_bps(bond.staked_amount, config.inactivity_slash_bps);
+                        let slash_amount = mul_bps(bond.staked_amount, config.inactivity_slash_bps);
                         if slash_amount > 0 {
                             bond.staked_amount = bond
                                 .staked_amount
@@ -371,8 +371,13 @@ fn mul_bps(amount: i128, bps: u32) -> i128 {
     assert!(amount >= 0, "Amount cannot be negative");
     let bps_i128 = bps as i128;
     let denom = SLASH_BPS_DENOMINATOR as i128;
-    let whole = (amount / denom).checked_mul(bps_i128).expect("Slash overflow");
-    let rem = ((amount % denom).checked_mul(bps_i128).expect("Slash overflow")) / denom;
+    let whole = (amount / denom)
+        .checked_mul(bps_i128)
+        .expect("Slash overflow");
+    let rem = ((amount % denom)
+        .checked_mul(bps_i128)
+        .expect("Slash overflow"))
+        / denom;
     whole.checked_add(rem).expect("Slash overflow")
 }
 
@@ -391,6 +396,7 @@ fn add_to_approved_arbiters(env: &Env, arbiter: &Address) {
         env.storage()
             .instance()
             .set(&DataKey::ApprovedArbiters, &list);
+        crate::extend_instance_ttl(env);
     }
 }
 
@@ -409,4 +415,5 @@ fn remove_from_approved_arbiters(env: &Env, arbiter: &Address) {
     env.storage()
         .instance()
         .set(&DataKey::ApprovedArbiters, &new_list);
+    crate::extend_instance_ttl(env);
 }
