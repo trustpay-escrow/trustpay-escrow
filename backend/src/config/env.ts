@@ -1,13 +1,18 @@
 import dotenv from 'dotenv';
 import { StrKey } from '@stellar/stellar-sdk';
 
-// Load environment variables from .env file
-dotenv.config();
+// Load environment variables from .env file outside automated test runs so local
+// developer credentials (e.g. DATABASE_URL) cannot leak into unit/integration tests.
+if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  dotenv.config();
+}
 
 export const DEFAULT_DEV_JWT_SECRET = 'trustpay_escrow_jwt_secret_dev_key_stellar_sep10';
 export const DEFAULT_LOCALHOST_CORS_ORIGINS = [
   'http://localhost:3000',
+  'https://localhost:3000',
   'http://127.0.0.1:3000',
+  'https://127.0.0.1:3000',
   'http://localhost:3001',
   'http://127.0.0.1:3001',
 ];
@@ -77,7 +82,7 @@ export const env: Config = {
   jwtSecret: process.env.JWT_SECRET || DEFAULT_DEV_JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   sorobanRpcUrl: process.env.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org',
-  escrowContractId: process.env.ESCROW_CONTRACT_ID || 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
+  escrowContractId: process.env.ESCROW_CONTRACT_ID || 'CBXZUITX6YQHHUD3YX7I7KP2L5M4GOOOGTMEYLCIKK2MUEMVCQOPXBLA',
   blendPoolContractId: process.env.BLEND_POOL_CONTRACT_ID || '',
   blendCacheTtlSeconds: parseInt(process.env.BLEND_CACHE_TTL_SECONDS || '300', 10),
   blendRpcTimeoutMs: parseInt(process.env.BLEND_RPC_TIMEOUT_MS || '5000', 10),

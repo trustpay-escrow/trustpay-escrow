@@ -8,6 +8,7 @@ import { ProjectAuditLog } from '@/components/ProjectAuditLog';
 import { CalendarExportButton } from '@/components/CalendarExportButton';
 import { ContractSecurityModal } from '@/components/ContractSecurityModal';
 import { MutualCancellationModal } from '@/components/MutualCancellationModal';
+import { NotificationScheduleModal } from '@/components/NotificationScheduleModal';
 import { toSafeExternalUrl } from '@/lib/validators';
 import { SafeUrlBadge } from '@/components/SafeUrlBadge';
 
@@ -22,12 +23,9 @@ import { ImageLightboxModal } from '@/components/ImageLightboxModal';
 import { DisputeEvidenceAttachments } from '@/components/DisputeEvidenceAttachments';
 import { downloadBlob } from '@/lib/share-card';
 import { ProjectDetailSkeleton } from '@/components/skeletons';
-import { ProjectAuditLog } from '@/components/ProjectAuditLog';
+import { TimelockCountdownBanner } from '@/components/TimelockCountdownBanner';
 import { EscrowLifecycleGraph } from '@/components/EscrowLifecycleGraph';
 import { MilestoneReviewCallModal } from '@/components/MilestoneReviewCallModal';
-import { CalendarExportButton } from '@/components/CalendarExportButton';
-import { ContractSecurityModal } from '@/components/ContractSecurityModal';
-import { MutualCancellationModal } from '@/components/MutualCancellationModal';
 import { useWalletStore } from '@/store/walletStore';
 import { authFetch } from '@/lib/api';
 import { CryptoId } from '@/components/ui/CryptoId';
@@ -148,6 +146,7 @@ export default function ProjectDetailsPage() {
   const [showFundEscrowModal, setShowFundEscrowModal] = useState(false);
   const [fundFreelancerAddress, setFundFreelancerAddress] = useState('');
   const [showDeliverableDiff, setShowDeliverableDiff] = useState(false);
+  const [showReminderModal, setShowReminderModal] = useState(false);
 
   const { signWithSep07, sep07Modal } = useSep07Signer();
 
@@ -1050,13 +1049,13 @@ export default function ProjectDetailsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-indigo-500 selection:text-white pb-24">
+    <div className="min-h-screen bg-[#0b0b0e] text-slate-100 font-sans selection:bg-indigo-500 selection:text-white pb-24">
       {/* Top Banner Gradient */}
-      <div className="h-64 bg-gradient-to-r from-indigo-900 via-slate-900 to-purple-950 relative overflow-hidden">
+      <div className="h-56 sm:h-64 bg-gradient-to-r from-indigo-950 via-[#121218] to-purple-950/80 relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-500/20 via-transparent to-transparent"></div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 -mt-44 relative z-10">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 -mt-40 sm:-mt-44 relative z-10">
         {/* Navigation / Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <button
@@ -1116,6 +1115,17 @@ export default function ProjectDetailsPage() {
             <CalendarExportButton project={project} />
 
             <button
+              type="button"
+              onClick={() => setShowReminderModal(true)}
+              className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
+              title="Configure milestone deadline reminder schedule"
+            >
+              <span aria-hidden="true">⏰</span>
+              <span>Reminders</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowSecurityModal(true)}
               className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700/80 hover:text-white transition-all flex items-center gap-1.5"
               title="Inspect deployed contract WASM hash & security checklist"
@@ -1151,10 +1161,10 @@ export default function ProjectDetailsPage() {
         </div>
 
         {/* Project Header Card */}
-        <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 shadow-2xl mb-8">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-800">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
+        <div className="bg-[#141418]/95 backdrop-blur-xl border border-white/[0.08] rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl mb-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-white/[0.08]">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5 mb-2">
                 <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-lg">
                   {project.category || 'General'}
                 </span>
@@ -1162,10 +1172,10 @@ export default function ProjectDetailsPage() {
                   {project.visibility} Escrow
                 </span>
               </div>
-              <h1 className="text-3xl font-extrabold text-white tracking-tight">{project.title}</h1>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight break-words">{project.title}</h1>
             </div>
 
-            <div className="bg-slate-800/60 border border-slate-700/50 p-4 rounded-2xl flex items-center gap-6 min-w-[220px] justify-between">
+            <div className="bg-white/[0.04] border border-white/[0.08] p-4 rounded-2xl flex items-center gap-6 sm:min-w-[220px] justify-between shrink-0">
               <div>
                 <span className="text-xs text-slate-400 font-medium block">
                   Total Locked Escrow
@@ -2166,6 +2176,13 @@ export default function ProjectDetailsPage() {
         isOpen={showSecurityModal}
         onClose={() => setShowSecurityModal(false)}
         contractId={project.contract_id || DEFAULT_ESCROW_CONTRACT_ID}
+      />
+
+      {/* Milestone Deadline Reminder Schedule */}
+      <NotificationScheduleModal
+        project={project}
+        isOpen={showReminderModal}
+        onClose={() => setShowReminderModal(false)}
       />
 
       {/* Mutual Cancellation & Refund Split Negotiation */}

@@ -1,0 +1,19 @@
+{
+  "name": "trustpay-escrow-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TrustPay Escrow — Stellar Soroban milestone escrow, collaborative splits, DAO treasury compatibility, and Blend yield optimization.",
+  "scripts": {
+    "setup": "npm --prefix backend ci && npm --prefix backend run prisma:generate && npm --prefix frontend ci --legacy-peer-deps",
+    "demo": "node scripts/dev-demo.mjs",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "build:wasm": "cargo build --locked --release --target wasm32v1-none",
+    "verify:wasm": "node frontend/check-escrow-wasm.mts target/wasm32v1-none/release/trustpay_escrow.wasm",
+    "deploy:testnet": "node scripts/deploy-testnet.mjs",
+    "test": "npm --prefix backend test && npm --prefix frontend test",
+    "test:backend": "npm --prefix backend test",
+    "test:frontend": "npm --prefix frontend test"
+  }
+}

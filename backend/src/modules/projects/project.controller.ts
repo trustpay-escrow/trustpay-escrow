@@ -10,6 +10,8 @@ import {
   projectSchema,
   ProjectStatus,
   updateProjectSchema,
+  validateMilestoneBudgetSum,
+  validateMilestoneDependencies,
 } from '../../shared/utils/validators.js';
 import { AuthenticatedRequest } from '../../shared/middleware/auth.js';
 
@@ -24,7 +26,7 @@ import {
 import { verifyOnChainProjectBinding } from '../../services/sorobanVerifier.service.js';
 
 import { sendServerError } from '../../shared/utils/errors.js';
-import { projectRepository } from '../../shared/repositories/index.js';
+import { isPrismaEnabled, projectRepository, userRepository } from '../../shared/repositories/index.js';
 
 const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
 const projectIdempotencyMemory = new Map<string, { projectId: string; expiresAt: number }>();
@@ -102,6 +104,12 @@ async function loadEnrichedProjectResponse(project: any, clientAddress: string, 
     files: createdFiles || [],
     attachments: (createdFiles || []).map((f: any) => f.file_url || f.file_name),
   };
+}
+
+async function rollbackCreatedProject(projectId: string): Promise<void> {
+  await supabase.from('project_files').delete().eq('project_id', projectId);
+  await supabase.from('milestones').delete().eq('project_id', projectId);
+  await supabase.from('projects').delete().eq('id', projectId);
 }
 
 const getUserByAddress = async (address?: string) => {
@@ -193,6 +201,41 @@ export const getProjects = async (req: AuthenticatedRequest, res: Response): Pro
           hasPrevPage: false,
         },
       });
+
+    const hasExtraFilters = Boolean(
+      freelancerAddress ||
+        (q && q.trim() !== '') ||
+        (category && category.trim() !== '') ||
+        (status && status !== '') ||
+        (token && token.trim() !== '') ||
+        minBudget !== undefined ||
+        maxBudget !== undefined ||
+        rawYieldEnabled === 'true' ||
+        rawYieldEnabled === 'false' ||
+        sort !== 'newest'
+    );
+
+    if (isPrismaEnabled() && !hasExtraFilters) {
+      const authUser = await userRepository.findByAddress(req.user?.stellar_address);
+      const { projects: repoProjects, totalProjects } = await projectRepository.listProjects({
+        page,
+        limit,
+        clientAddress,
+        authUserId: authUser?.id ?? null,
+      });
+      const totalPages = Math.ceil(totalProjects / limit) || 1;
+      return res.json({
+        projects: repoProjects,
+        pagination: {
+          page,
+          limit,
+          totalProjects,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      });
+    }
 
     const authUser = await getUserByAddress(req.user?.stellar_address);
 
@@ -337,11 +380,11 @@ export const getProjects = async (req: AuthenticatedRequest, res: Response): Pro
       };
     });
 
-    const totalProjects = count ?? projects.length;
+    const totalProjects = count ?? enrichedProjects.length;
     const totalPages = Math.ceil(totalProjects / limit) || 1;
 
     return res.json({
-      projects,
+      projects: enrichedProjects,
       pagination: {
         page,
         limit,
@@ -517,6 +560,34 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
       }
     }
 
+    // 2a. Validate milestones (schema, exact stroop budget sum, acyclic DAG) before inserting (#366)
+    const rawMilestones = req.body.milestones;
+    let validatedMilestones: Array<Record<string, any>> | null = null;
+    if (Array.isArray(rawMilestones) && rawMilestones.length > 0) {
+      const msValidation = milestoneArraySchema.safeParse(rawMilestones);
+      if (!msValidation.success) {
+        const errorMessages = msValidation.error.issues
+          .map((i) => `${i.path.join('.') || 'field'}: ${i.message}`)
+          .join(' | ');
+        return res.status(400).json({
+          error: `Validation failed: ${errorMessages}`,
+          details: msValidation.error.issues,
+        });
+      }
+
+      const sumCheck = validateMilestoneBudgetSum(budget, msValidation.data);
+      if (!sumCheck.valid) {
+        return res.status(400).json({ error: sumCheck.error });
+      }
+
+      const dagCheck = validateMilestoneDependencies(msValidation.data);
+      if (!dagCheck.valid) {
+        return res.status(400).json({ error: dagCheck.error });
+      }
+
+      validatedMilestones = msValidation.data;
+    }
+
     // 3. Insert into projects table (never silently strip on-chain/token columns on error — #359)
     const projectPayload: Record<string, any> = {
       title,
@@ -542,43 +613,18 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
     if (blend_pool_address) projectPayload.blend_pool_address = blend_pool_address;
     if (retainer_config) projectPayload.retainer_config = retainer_config;
 
-    let newProject: any = null;
-    let { data: insertedProject, error } = await supabase
+    const { data: newProject, error } = await supabase
       .from('projects')
       .insert([projectPayload])
       .select()
       .single();
 
-    if (error && (error.message?.includes('schema cache') || error.message?.includes('column') || error.details?.includes('column'))) {
-      logger.warn('Supabase DB missing optional columns, falling back to basic project insert:', error.message);
-      delete projectPayload.yield_enabled;
-      delete projectPayload.estimated_yield;
-      delete projectPayload.blend_pool_address;
-      delete projectPayload.token;
-      delete projectPayload.token_address;
-      delete projectPayload.contract_id;
-      delete projectPayload.project_id_onchain;
-      delete projectPayload.retainer_config;
-
-      const fallbackResult = await supabase
-        .from('projects')
-        .insert([projectPayload])
-        .select()
-        .single();
-
-      insertedProject = fallbackResult.data;
-      error = fallbackResult.error;
-    }
-
-    newProject = insertedProject;
-
     if (error || !newProject) {
       return sendServerError(res, 'Failed to create project', error, error);
     }
 
-    const milestones = req.body.milestones;
-    if (Array.isArray(milestones) && milestones.length > 0 && newProject) {
-      const milestonesToInsert = milestones.map((m: any, idx: number) => ({
+    if (validatedMilestones && validatedMilestones.length > 0 && newProject) {
+      const milestonesToInsert = validatedMilestones.map((m: any, idx: number) => ({
         project_id: newProject.id,
         milestone_index: m.milestone_index ?? idx,
         title: m.title,
@@ -592,28 +638,37 @@ export const createProject = async (req: Request, res: Response): Promise<any> =
         status: 'pending'
       }));
 
-      await supabase.from('milestones').insert(milestonesToInsert);
+      const { error: milestonesError } = await supabase.from('milestones').insert(milestonesToInsert);
+      if (milestonesError) {
+        logger.error('Error inserting milestones to Supabase, rolling back project:', milestonesError);
+        await rollbackCreatedProject(newProject.id);
+        return sendServerError(res, 'Failed to create project milestones', milestonesError, milestonesError);
+      }
     }
 
-    const attachments = req.body.attachments;
+    const attachments = validationResult.data.attachments;
     if (Array.isArray(attachments) && attachments.length > 0 && newProject) {
       const filesToInsert = attachments.map((fileItem: any) => {
         const isObj = typeof fileItem === 'object' && fileItem !== null;
-        const fileName = isObj ? fileItem.name || fileItem.file_name : String(fileItem);
+        const fileName = isObj ? fileItem.name || fileItem.file_name || fileItem.url || fileItem.file_url : String(fileItem);
         const fileUrl = isObj ? fileItem.url || fileItem.file_url : String(fileItem);
         const fileType = isObj ? fileItem.type || fileItem.file_type : (fileName.match(/\.(jpg|jpeg|png|gif|webp|svg)$/i) ? 'image' : 'file');
-        const fileSize = isObj && fileItem.size ? Number(fileItem.size) : null;
+        const fileSize = isObj && (fileItem.size ?? fileItem.file_size) ? Number(fileItem.size ?? fileItem.file_size) : null;
+        const sha256 = isObj && fileItem.sha256 ? String(fileItem.sha256).toLowerCase() : null;
         return {
           project_id: newProject.id,
           file_name: fileName,
           file_url: fileUrl,
           file_type: fileType,
           file_size: fileSize,
+          ...(sha256 ? { sha256 } : {}),
           uploaded_by: userId
         };
       });
       const { error: filesError } = await supabase.from('project_files').insert(filesToInsert);
       if (filesError) {
+        logger.error('Error inserting project_files to Supabase, rolling back project:', filesError);
+        await rollbackCreatedProject(newProject.id);
         return sendServerError(res, 'Failed to attach project files', filesError, filesError);
       }
     }
@@ -641,38 +696,12 @@ export const getProjectById = async (req: AuthenticatedRequest, res: Response): 
     }
 
     if (project.visibility === 'private') {
-      const authUser = await getUserByAddress(req.user?.stellar_address);
+      const authUser = await userRepository.findByAddress(req.user?.stellar_address);
       const isParticipant = !!authUser?.id && [project.client_id, project.freelancer_id, project.arbiter_id].includes(authUser.id);
       if (!isParticipant) {
         // Hide existence for unauthorized callers and prevent cache poisoning.
         res.setHeader('Cache-Control', 'private, no-store');
         return res.status(404).json({ error: 'Project not found' });
-      }
-      // Authorized private response must not be shared.
-      res.setHeader('Cache-Control', 'private, no-store');
-    }
-
-    const { data: milestones } = await supabase
-      .from('milestones')
-      .select('*')
-      .eq('project_id', id);
-
-    const { data: projectFiles } = await supabase
-      .from('project_files')
-      .select('*')
-      .eq('project_id', id);
-
-    const userIds = [project.client_id, project.freelancer_id, project.arbiter_id].filter(Boolean);
-    let usersMap: Record<string, string> = {};
-    if (userIds.length > 0) {
-      const { data: users } = await supabase
-        .from('users')
-        .select('id, stellar_address')
-        .in('id', userIds);
-      if (users) {
-        for (const u of users) {
-          usersMap[u.id] = u.stellar_address;
-        }
       }
       // Authorized private response must not be shared.
       res.setHeader('Cache-Control', 'private, no-store');

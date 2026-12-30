@@ -1,6 +1,6 @@
 import { celebrateEscrow } from '@/lib/confetti';
 import { authFetch, createAuthenticatedEventSource } from '@/lib/api';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useWalletStore } from '@/store/walletStore';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner';
 
 const getApiUrl = () => process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const NOTIFICATION_PREFS_EVENT = 'trustpay:notification-prefs-updated';
 
 export function useNotifications() {
   const { address } = useWalletStore();
@@ -21,8 +22,13 @@ export function useNotifications() {
   const [preferences, setPreferences] = useState<NotificationPreferences>(
     DEFAULT_NOTIFICATION_PREFERENCES
   );
+  const preferencesRef = useRef<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   const [preferencesLoading, setPreferencesLoading] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<NotificationCategory>('all');
+
+  useEffect(() => {
+    preferencesRef.current = preferences;
+  }, [preferences]);
 
   const fetchNotifications = useCallback(
     async (silent = false) => {
@@ -72,6 +78,7 @@ export function useNotifications() {
   const fetchPreferences = useCallback(async () => {
     if (!address) {
       setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
+      setPreferencesLoading(false);
       return;
     }
 
@@ -81,11 +88,19 @@ export function useNotifications() {
       const res = await authFetch(`${apiUrl}/api/users/me/notification-preferences`);
       if (res.ok) {
         const data = await res.json();
-        setPreferences(mergePreferences(data.preferences || data));
+        const merged = mergePreferences(data.preferences || data);
+        setPreferences(merged);
+        try {
+          window.localStorage.setItem('trustpay-notification-preferences', JSON.stringify(merged));
+        } catch {
+          // localStorage is best-effort only.
+        }
         return;
       }
     } catch {
       // Fall through to local cache when the backend preference endpoint is unavailable.
+    } finally {
+      setPreferencesLoading(false);
     }
 
     try {
@@ -93,8 +108,6 @@ export function useNotifications() {
       if (cached) setPreferences(mergePreferences(JSON.parse(cached)));
     } catch {
       // Ignore malformed local preference cache.
-    } finally {
-      setPreferencesLoading(false);
     }
   }, [address, mergePreferences]);
 
@@ -105,8 +118,9 @@ export function useNotifications() {
 
       try {
         window.localStorage.setItem('trustpay-notification-preferences', JSON.stringify(merged));
+        window.dispatchEvent(new CustomEvent(NOTIFICATION_PREFS_EVENT, { detail: merged }));
       } catch {
-        // localStorage is best-effort only.
+        // localStorage / event dispatch is best-effort only.
       }
 
       if (!address) return true;
@@ -124,7 +138,16 @@ export function useNotifications() {
           return false;
         }
         const data = await res.json().catch(() => ({}));
-        if (data.preferences) setPreferences(mergePreferences(data.preferences));
+        if (data.preferences) {
+          const synced = mergePreferences(data.preferences);
+          setPreferences(synced);
+          try {
+            window.localStorage.setItem('trustpay-notification-preferences', JSON.stringify(synced));
+            window.dispatchEvent(new CustomEvent(NOTIFICATION_PREFS_EVENT, { detail: synced }));
+          } catch {
+            // ignore
+          }
+        }
         return true;
       } catch {
         toast.error('Failed to sync notification preferences');
@@ -133,6 +156,19 @@ export function useNotifications() {
     },
     [address, mergePreferences]
   );
+
+  // Keep multiple mounted useNotifications() instances in sync when preferences change
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSync = (event: Event) => {
+      const detail = (event as CustomEvent<NotificationPreferences>).detail;
+      if (detail) {
+        setPreferences(mergePreferences(detail));
+      }
+    };
+    window.addEventListener(NOTIFICATION_PREFS_EVENT, handleSync);
+    return () => window.removeEventListener(NOTIFICATION_PREFS_EVENT, handleSync);
+  }, [mergePreferences]);
 
   // Initial fetch, SSE real-time stream subscription, and relaxed background heartbeat sync
   useEffect(() => {
@@ -162,6 +198,22 @@ export function useNotifications() {
             setUnreadCount((prev) => prev + 1);
 
             if (newNotification.type === 'escrow_final_release') celebrateEscrow();
+
+            if (
+              preferencesRef.current.channels.browser_push &&
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              window.Notification.permission === 'granted'
+            ) {
+              try {
+                new window.Notification(newNotification.title || 'TrustPay Escrow Alert', {
+                  body: newNotification.message,
+                  icon: '/icon.svg',
+                });
+              } catch {
+                // Ignore browser push dispatch failures on unsupported platforms.
+              }
+            }
 
             toast.info(newNotification.title || 'New Notification', {
               description: newNotification.message,

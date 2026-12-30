@@ -1,5 +1,6 @@
 import { useWalletStore } from '@/store/walletStore';
 import { refreshSessionToken } from '@/lib/sep10-auth';
+import type { ReputationStats, ReputationTier } from '@/types';
 
 /**
  * Returns Authorization header with the active SEP-0010 JWT token if available.

@@ -28,4 +28,6 @@ scratch.js
 
 SKILL.md
 
-scripts
+scripts/*
+!scripts/dev-demo.mjs
+!scripts/deploy-testnet.mjs

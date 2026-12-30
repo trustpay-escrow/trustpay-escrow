@@ -44,20 +44,20 @@ interface MilestoneContext {
   roles: ProjectRole[];
 }
 
-/** Loads a milestone plus its parent project's participants and the caller's roles on it. */
+/** Loads a milestone plus its parent project's participants and the caller's roles on it in a single relational lookup (#363). */
 async function loadMilestoneContext(milestoneId: string, actor: string): Promise<MilestoneContext | null> {
-  const { data: milestone, error } = await supabase
-    .from('milestones')
-    .select('*')
-    .eq('id', milestoneId)
-    .maybeSingle();
+  const loaded = await milestoneRepository.findByIdWithParticipants(milestoneId);
+  if (!loaded) return null;
 
-  if (error || !milestone) return null;
+  const participants: ProjectParticipantsInfo = {
+    project: loaded.project,
+    clientAddress: loaded.clientAddress,
+    freelancerAddress: loaded.freelancerAddress,
+    arbiterAddress: loaded.arbiterAddress,
+    participantAddresses: loaded.participantAddresses,
+  };
 
-  const participants = await getProjectParticipants(milestone.project_id);
-  if (!participants) return null;
-
-  return { milestone, participants, roles: getProjectRoles(actor, participants) };
+  return { milestone: loaded.milestone, participants, roles: getProjectRoles(actor, participants) };
 }
 
 function projectSummary(participants: ProjectParticipantsInfo) {
@@ -84,13 +84,7 @@ function remainingRevisions(milestone: any): number {
  * transitions cannot both succeed. Returns null when the row changed underneath us.
  */
 async function conditionalMilestoneUpdate(id: string, expectedStatus: string, payload: Record<string, any>) {
-  return supabase
-    .from('milestones')
-    .update(payload)
-    .eq('id', id)
-    .eq('status', expectedStatus)
-    .select('*')
-    .maybeSingle();
+  return milestoneRepository.updateConditional(id, expectedStatus, payload);
 }
 
 function getActor(req: AuthenticatedRequest, res: Response): string | null {

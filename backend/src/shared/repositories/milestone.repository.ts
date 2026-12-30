@@ -17,6 +17,8 @@ export interface MilestoneWithProjectParticipants {
     client_id: string | null;
     freelancer_id: string | null;
     arbiter_id: string | null;
+    contract_id?: string | null;
+    project_id_onchain?: number | string | null;
   };
   clientAddress?: string;
   freelancerAddress?: string;
@@ -83,6 +85,11 @@ export const milestoneRepository = {
           client_id: row.project.clientId ?? null,
           freelancer_id: row.project.freelancerId ?? null,
           arbiter_id: row.project.arbiterId ?? null,
+          contract_id: row.project.contractId ?? null,
+          project_id_onchain:
+            row.project.projectIdOnchain !== null && row.project.projectIdOnchain !== undefined
+              ? Number(row.project.projectIdOnchain)
+              : null,
         },
         clientAddress,
         freelancerAddress,
@@ -101,7 +108,7 @@ export const milestoneRepository = {
 
     const { data: project, error: pError } = await supabase
       .from('projects')
-      .select('id, title, client_id, freelancer_id, arbiter_id')
+      .select('id, title, client_id, freelancer_id, arbiter_id, contract_id, project_id_onchain')
       .eq('id', milestone.project_id)
       .maybeSingle();
 

@@ -74,8 +74,9 @@ import { celebrateEscrow } from '@/lib/confetti';
 import { MilestoneCertificateButton } from '@/components/MilestoneCertificateButton';
 import { TooltipHelper } from '@/components/TooltipHelper';
 import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
-import { SorobanResourceInspectorModal } from '@/components/SorobanResourceInspectorModal';
 import { useSorobanPreflightInspector } from '@/hooks/useSorobanPreflightInspector';
+
+export type ClientDashboardTab = 'projects' | 'create' | 'applicants' | 'saved';
 
 export interface ClientDashboardProps {
   defaultTab?: ClientDashboardTab;
@@ -1054,13 +1055,13 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
   const completedMilestones = projects.reduce((sum, p) => sum + (p.milestones?.filter(m => m.status === 'approved').length || 0), 0);
 
   return (
-    <div className="w-full min-h-screen bg-[#121212] text-[#f4f4f5] font-sans p-4 sm:p-6 md:p-10 transition-colors duration-200">
-      <div className="max-w-4xl mx-auto space-y-6">
-        {/* Navigation Bar / Mode Selector */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#27272a]">
-          <div className="flex items-center space-x-2 text-sm sm:text-base font-medium text-[#a1a1aa]">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#27272a] text-[#f4f4f5]">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div className="w-full min-h-screen bg-[#0b0b0e] text-[#f4f4f5] font-sans px-4 sm:px-6 lg:px-8 py-6 sm:py-8 transition-colors duration-200">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Role Sub-Header & Responsive Tab Bar */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-white/[0.08]">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/25 text-blue-400 shrink-0">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -1069,54 +1070,64 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
                 />
               </svg>
             </span>
-            <span className="text-[#e4e4e7] font-semibold">Client</span>
-            <span>—</span>
-            <span className="text-white capitalize">
-              {activeTab === 'projects' && 'my projects'}
-              {activeTab === 'create' && 'create project'}
-              {activeTab === 'applicants' && 'applicants'}
-              {activeTab === 'saved' && 'saved contractors'}
-            </span>
-            <OfflineStatusPill className="ml-2" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#a1a1aa]">
+                <span className="text-blue-400 font-bold uppercase tracking-wider">Client Workspace</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#e4e4e7] capitalize">
+                  {activeTab === 'projects' && 'my projects'}
+                  {activeTab === 'create' && 'create project'}
+                  {activeTab === 'applicants' && 'applicants'}
+                  {activeTab === 'saved' && 'saved contractors'}
+                </span>
+                <OfflineStatusPill className="ml-1" />
+              </div>
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white truncate">
+                {activeTab === 'projects' && 'Escrow Command Center'}
+                {activeTab === 'create' && 'Launch New Escrow Project'}
+                {activeTab === 'applicants' && 'Applicant Proposals'}
+                {activeTab === 'saved' && 'Saved Contractors'}
+              </h1>
+            </div>
           </div>
 
-          <div className="flex items-center space-x-1 bg-[#18181b] p-1 rounded-xl border border-[#27272a]">
+          <div className="flex items-center gap-1 bg-[#141418] p-1 rounded-xl border border-white/[0.08] overflow-x-auto max-w-full">
             <button
               onClick={() => setActiveTab('projects')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'projects'
-                  ? 'bg-[#27272a] text-white shadow-sm'
-                  : 'text-[#a1a1aa] hover:text-white hover:bg-[#27272a]/50'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
+                  : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
               }`}
             >
               My Projects
             </button>
             <button
               onClick={() => setActiveTab('create')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'create'
-                  ? 'bg-[#27272a] text-white shadow-sm'
-                  : 'text-[#a1a1aa] hover:text-white hover:bg-[#27272a]/50'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
+                  : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
               }`}
             >
               Create Project
             </button>
             <button
               onClick={() => setActiveTab('applicants')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'applicants'
-                  ? 'bg-[#27272a] text-white shadow-sm'
-                  : 'text-[#a1a1aa] hover:text-white hover:bg-[#27272a]/50'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
+                  : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
               }`}
             >
               Applicants (<NumberRoll value={selectedProjectForApplicants?.applicants?.length || 0} />)
             </button>
             <button
               onClick={() => setActiveTab('saved')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === 'saved'
-                  ? 'bg-[#27272a] text-white shadow-sm'
-                  : 'text-[#a1a1aa] hover:text-white hover:bg-[#27272a]/50'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
+                  : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
               }`}
               data-testid="saved-contractors-tab"
             >
@@ -1125,300 +1136,368 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
           </div>
         </div>
 
-        {/* Network fee gauge and token price alerts (#256, #253) */}
+        {/* VIEW 1: MY PROJECTS — KPI Strip + 12-Col Responsive Workspace */}
         {activeTab === 'projects' && (
-          <div className="grid gap-4 lg:grid-cols-3">
-            <GasFeeEstimatorWidget onFeeSelected={(feeStroops) => setSorobanBaseFee(feeStroops)} />
-            <TokenPriceAlertWidget />
-            <CurrencyConverterWidget />
-          </div>
-        )}
-
-        {/* Blend yield tracker for escrows routed into lending pools (#118) */}
-        {activeTab === 'projects' && blendYieldProjects.length > 0 && (
-          <BlendYieldVisualizer
-            principal={blendYieldProjects.reduce((sum, p) => sum + p.budget * BLEND_ALLOCATION_RATIO, 0)}
-            token={blendYieldProjects[0].token}
-            lockedAt={blendYieldProjects
-              .map((p) => p.created_at)
-              .filter((d): d is string => Boolean(d))
-              .sort()[0]}
-          />
-        )}
-
-        {/* VIEW 1: MY PROJECTS */}
-        {activeTab === 'projects' && (
-          <div ref={listRef} className="scroll-mt-6 bg-[#18181b] border border-[#27272a] rounded-2xl p-6 sm:p-8 shadow-2xl transition-all duration-300">
-            {/* Dashboard Statistic Cards with Smooth NumberRoll Counter */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-              <div className="bg-[#121214] border border-[#27272a] rounded-xl p-4">
-                <div className="text-xs text-[#a1a1aa] font-medium">Total Volume</div>
-                <div className="text-xl sm:text-2xl font-black text-white mt-1">
-                  <NumberRoll value={totalVolume} prefix="$" decimals={0} />
+          <div className="space-y-6">
+            {/* Top KPI Summary Strip (Above the fold) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-white/[0.14] transition-colors">
+                <div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">Total Volume</div>
+                  <div className="text-2xl sm:text-3xl font-black text-white mt-1 tracking-tight">
+                    <NumberRoll value={totalVolume} prefix="$" decimals={0} />
+                  </div>
                 </div>
+                <span className="h-10 w-10 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-lg" aria-hidden="true">
+                  💎
+                </span>
               </div>
-              <div className="bg-[#121214] border border-[#27272a] rounded-xl p-4">
-                <div className="text-xs text-[#a1a1aa] font-medium">Active Escrows</div>
-                <div className="text-xl sm:text-2xl font-black text-blue-400 mt-1">
-                  <NumberRoll value={activeEscrows} />
+              <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-blue-500/30 transition-colors">
+                <div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">Active Escrows</div>
+                  <div className="text-2xl sm:text-3xl font-black text-blue-400 mt-1 tracking-tight">
+                    <NumberRoll value={activeEscrows} />
+                  </div>
                 </div>
+                <span className="h-10 w-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-lg" aria-hidden="true">
+                  🛡️
+                </span>
               </div>
-              <div className="bg-[#121214] border border-[#27272a] rounded-xl p-4">
-                <div className="text-xs text-[#a1a1aa] font-medium">Completed Milestones</div>
-                <div className="text-xl sm:text-2xl font-black text-emerald-400 mt-1">
-                  <NumberRoll value={completedMilestones} />
+              <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-emerald-500/30 transition-colors">
+                <div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">Completed Milestones</div>
+                  <div className="text-2xl sm:text-3xl font-black text-emerald-400 mt-1 tracking-tight">
+                    <NumberRoll value={completedMilestones} />
+                  </div>
                 </div>
+                <span className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-lg" aria-hidden="true">
+                  ✅
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-1.5">
-                <NumberRoll value={totalProjects} /> <span>{totalProjects === 1 ? 'project' : 'projects'}</span>
-              </h2>
-              <div className="flex items-center gap-2">
-                <OfflineStatusPill />
-                {(isMultisig || accountPendingMultisig.length > 0) && (
-                  <button
-                    type="button"
-                    data-testid="pending-signatures-button"
-                    onClick={() => setShowPendingDrawer(true)}
-                    className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-medium text-xs rounded-xl border border-amber-500/30 transition-all"
-                    title="Transactions waiting for co-signers on your multi-sig account"
-                  >
-                    <span>✍️ Pending Signatures ({accountPendingMultisig.length})</span>
-                  </button>
+            {/* 12-Column Responsive Workspace: Primary Projects Feed + Right Network/Treasury Rail */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+              {/* Primary Column: Blend Yield (when active) + Projects List */}
+              <div className="xl:col-span-8 min-w-0 space-y-6">
+                {blendYieldProjects.length > 0 && (
+                  <BlendYieldVisualizer
+                    principal={blendYieldProjects.reduce((sum, p) => sum + p.budget * BLEND_ALLOCATION_RATIO, 0)}
+                    token={blendYieldProjects[0].token}
+                    lockedAt={blendYieldProjects
+                      .map((p) => p.created_at)
+                      .filter((d): d is string => Boolean(d))
+                      .sort()[0]}
+                  />
                 )}
-                <button
-                  onClick={() => setShowApExportModal(true)}
-                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-[#232326] hover:bg-[#2d2d33] text-[#e4e4e7] font-medium text-xs rounded-xl border border-[#333338] transition-all"
-                  title="Export monthly accounts payable ledger (CSV / Excel)"
-                >
-                  <span>📊 AP Export</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="open-bulk-payout"
-                  onClick={() => setShowBulkPayout(true)}
-                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 font-medium text-xs rounded-xl border border-emerald-500/30 transition-all"
-                  title="Approve multiple submitted milestones in one signature"
-                >
-                  <span>⚡ Bulk Payout</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('create')}
-                  className="inline-flex items-center space-x-2 px-4 py-2 bg-transparent hover:bg-[#27272a] text-white font-medium text-sm rounded-xl border border-[#3f3f46] transition-all hover:border-[#52525b] shadow-sm active:scale-95"
-                >
-                  <span className="text-lg leading-none">+</span>
-                  <span>Create project</span>
-                </button>
-              </div>
-            </div>
 
-            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <label className="sr-only" htmlFor="client-project-search">
-                Search projects
-              </label>
-              <input
-                id="client-project-search"
-                type="search"
-                value={projectSearch}
-                onChange={(event) => setProjectSearch(event.target.value)}
-                placeholder="Search your projects…"
-                className="flex-1 rounded-xl border border-[#333338] bg-[#232326] px-3.5 py-2 text-sm text-white placeholder-[#71717a] focus:border-blue-500 focus:outline-none"
-              />
-              <label className="sr-only" htmlFor="client-project-token">
-                Filter projects by token
-              </label>
-              <select
-                id="client-project-token"
-                value={projectToken}
-                onChange={(event) => setProjectToken(event.target.value)}
-                className="rounded-xl border border-[#333338] bg-[#232326] px-3.5 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
-              >
-                <option value="All">All Tokens</option>
-                {Object.keys(SUPPORTED_TOKENS).map((symbol) => (
-                  <option key={symbol} value={symbol}>
-                    {symbol}
-                  </option>
-                ))}
-              </select>
-              <span className="text-[11px] text-[#71717a]" data-testid="client-project-filter-count">
-                Showing {visibleProjects.length} of {projects.length}
-              </span>
-            </div>
-
-            {loading ? (
-              <ProjectCardSkeletonList count={3} />
-            ) : projects.length === 0 ? (
-<EmptyState
-                type="projects"
-                onAction={() => setActiveTab('create')}
-              />
-            ) : visibleProjects.length === 0 ? (
-              <div className="rounded-xl border border-[#27272a] bg-[#1c1c20]/50 py-12 text-center">
-                <p className="text-sm text-[#a1a1aa]">
-                  No projects match your search or token filter.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {visibleProjects.map((proj) => (
-                  <div
-                    key={proj.id}
-                    onClick={() => {
-                      if (proj.applicants && proj.applicants.length > 0) {
-                        setSelectedProjectForApplicants(proj);
-                        setActiveTab('applicants');
-                      } else {
-                        router.push(`/projects/${proj.id}`);
-                      }
-                    }}
-                    className="group bg-[#1c1c20]/80 hover:bg-[#222227] border border-[#27272a] hover:border-[#3f3f46] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer transition-all duration-200 card-hover-border"
-                  >
-                    <div className="space-y-1.5 flex-1">
-                      <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-blue-400 transition-colors">
-                        {proj.title}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-[#a1a1aa]">{proj.subtitle}</p>
-
-                      {/* Attached Files & Image Thumbnails */}
-                      {((proj.attachments && proj.attachments.length > 0) ||
-                        (proj.files && proj.files.length > 0)) && (
-                        <div className="pt-2 flex flex-wrap items-center gap-2">
-                          {(proj.files || proj.attachments || []).map((file: any, fIdx: number) => {
-                            const fileUrl =
-                              typeof file === 'string' ? file : file.file_url || file.file_name;
-                            const fileName =
-                              typeof file === 'string' ? file : file.file_name || 'Attachment';
-                            const isImage =
-                              typeof fileUrl === 'string' &&
-                              (fileUrl.match(/\.(jpg|jpeg|png|gif|webp|svg)$/i) ||
-                                fileUrl.startsWith('data:image'));
-
-                            if (isImage) {
-                              return (
-                                <div
-                                  key={fIdx}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setLightboxImage({ url: fileUrl, name: fileName });
-                                  }}
-                                  className="relative group/img cursor-pointer overflow-hidden rounded-lg border border-[#333338] hover:border-blue-500 transition-all shadow-sm"
-                                >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={fileUrl}
-                                    alt={fileName}
-                                    className="w-12 h-12 object-cover transform group-hover/img:scale-110 transition-transform duration-200"
-                                  />
-                                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 flex items-center justify-center text-white text-[9px] font-bold transition-opacity">
-                                    🔍 Zoom
-                                  </div>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <span
-                                key={fIdx}
-                                className="text-[11px] bg-[#232326] text-[#e4e4e7] px-2 py-0.5 rounded border border-[#333338] font-mono"
-                              >
-                                📄 {fileName}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="self-start sm:self-center flex flex-col items-end gap-1.5">
-                      <ProjectActionsDropdown
-                        project={proj}
-                        onView={() => router.push(`/projects/${proj.id}`)}
-                        onDispute={() => setConfirmAction({ type: 'dispute', project: proj })}
-                        onCancel={() => setConfirmAction({ type: 'cancel', project: proj })}
-                        disputeDisabledReason={getDisputeBlockReason(proj)}
-                        cancelDisabledReason={getCancelBlockReason(proj)}
-                      />
-                      <div className="flex items-center gap-1.5">
+                <div ref={listRef} className="scroll-mt-24 bg-[#141418] border border-white/[0.08] rounded-2xl p-4 sm:p-6 shadow-2xl space-y-5">
+                  {/* Projects Header & Wrapping Action Cluster */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
+                    <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-1.5">
+                      <NumberRoll value={totalProjects} /> <span>{totalProjects === 1 ? 'project' : 'projects'}</span>
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(isMultisig || accountPendingMultisig.length > 0) && (
                         <button
                           type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setReminderProject(proj);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300 transition-colors hover:bg-amber-500/20"
+                          data-testid="pending-signatures-button"
+                          onClick={() => setShowPendingDrawer(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-semibold text-xs rounded-xl border border-amber-500/30 transition-all cursor-pointer"
+                          title="Transactions waiting for co-signers on your multi-sig account"
                         >
-                          <span aria-hidden="true">⏰</span> Reminders
+                          <span>✍️ Pending Signatures ({accountPendingMultisig.length})</span>
                         </button>
-                        <button
-                          type="button"
-                          data-testid="client-audit-log-button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setAuditProject(proj);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-bold text-indigo-300 transition-colors hover:bg-indigo-500/20"
-                        >
-                          <span aria-hidden="true">🔗</span> Audit Log
-                        </button>
-                      </div>
-                      <CalendarExportButton project={proj} compact label="Calendar" />
-                      {proj.project_id_onchain !== undefined && proj.project_id_onchain !== null && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
-                          <span>✦</span> Soroban Escrow #{proj.project_id_onchain.toString()}
-                        </span>
                       )}
-                      {proj.milestones?.some((m) => m.status === 'submitted') && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 animate-pulse">
-                          <span>⏳</span> Timelock Active
-                        </span>
-                      )}
-                      {(proj.status === 'in_progress' || (proj.status as string) === 'In progress') && (
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[#052e16] text-[#22c55e] border border-[#14532d]">
-                          In progress
-                        </span>
-                      )}
-                      {(proj.status === 'open' ||
-                        proj.status === 'draft' ||
-                        (proj.status as string) === 'Open') && (
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[#451a03] text-[#f97316] border border-[#78350f]">
-                          Open
-                        </span>
-                      )}
-                      {(proj.status === 'completed' || (proj.status as string) === 'Completed') && (
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[#27272a] text-[#a1a1aa] border border-[#3f3f46]">
-                          Completed
-                        </span>
-                      )}
-                      {(proj.status === 'completed' || (proj.status as string) === 'Completed') && (
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <MilestoneCertificateButton project={proj} />
-                          <DownloadReceiptButton project={proj} />
-                        </div>
-                      )}
-                      <ShareMilestoneButton project={proj} />
+                      <button
+                        onClick={() => setShowApExportModal(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/[0.04] hover:bg-white/[0.09] text-[#e4e4e7] font-semibold text-xs rounded-xl border border-white/[0.08] transition-all cursor-pointer"
+                        title="Export monthly accounts payable ledger (CSV / Excel)"
+                      >
+                        <span>📊 AP Export</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="open-bulk-payout"
+                        onClick={() => setShowBulkPayout(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 font-semibold text-xs rounded-xl border border-emerald-500/30 transition-all cursor-pointer"
+                        title="Approve multiple submitted milestones in one signature"
+                      >
+                        <span>⚡ Bulk Payout</span>
+                      </button>
+                      <button
+                        onClick={() => setActiveTab('create')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-md shadow-blue-600/25 transition-all active:scale-95 cursor-pointer"
+                      >
+                        <span className="text-base leading-none">+</span>
+                        <span>Create project</span>
+                      </button>
                     </div>
                   </div>
-                ))}
+
+                  {/* Search & Token Filter Bar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <label className="sr-only" htmlFor="client-project-search">
+                      Search projects
+                    </label>
+                    <input
+                      id="client-project-search"
+                      type="search"
+                      value={projectSearch}
+                      onChange={(event) => setProjectSearch(event.target.value)}
+                      placeholder="Search your projects…"
+                      className="flex-1 rounded-xl border border-white/[0.09] bg-[#1a1a20] px-3.5 py-2.5 text-sm text-white placeholder-[#71717a] focus:border-blue-500 focus:outline-none transition-colors"
+                    />
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5">
+                      <label className="sr-only" htmlFor="client-project-token">
+                        Filter projects by token
+                      </label>
+                      <select
+                        id="client-project-token"
+                        value={projectToken}
+                        onChange={(event) => setProjectToken(event.target.value)}
+                        className="rounded-xl border border-white/[0.09] bg-[#1a1a20] px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        <option value="All">All Tokens</option>
+                        {Object.keys(SUPPORTED_TOKENS).map((symbol) => (
+                          <option key={symbol} value={symbol}>
+                            {symbol}
+                          </option>
+                        ))}
+                      </select>
+                      <span
+                        className="text-xs text-[#a1a1aa] whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06]"
+                        data-testid="client-project-filter-count"
+                      >
+                        Showing {visibleProjects.length} of {projects.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Project Cards */}
+                  {loading ? (
+                    <ProjectCardSkeletonList count={3} />
+                  ) : projects.length === 0 ? (
+                    <EmptyState
+                      type="projects"
+                      onAction={() => setActiveTab('create')}
+                    />
+                  ) : visibleProjects.length === 0 ? (
+                    <div className="rounded-xl border border-white/[0.07] bg-[#1a1a20]/50 py-12 text-center">
+                      <p className="text-sm text-[#a1a1aa]">
+                        No projects match your search or token filter.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {visibleProjects.map((proj) => {
+                        const totalMs = proj.milestones?.length || 0;
+                        const approvedMs = proj.milestones?.filter((m) => m.status === 'approved').length || 0;
+                        return (
+                          <div
+                            key={proj.id}
+                            onClick={() => {
+                              if (proj.applicants && proj.applicants.length > 0) {
+                                setSelectedProjectForApplicants(proj);
+                                setActiveTab('applicants');
+                              } else {
+                                router.push(`/projects/${proj.id}`);
+                              }
+                            }}
+                            className="group bg-[#19191f] hover:bg-[#1e1e26] border border-white/[0.08] hover:border-blue-500/40 rounded-2xl p-4 sm:p-5 space-y-4 cursor-pointer transition-all duration-200 card-hover-border"
+                          >
+                            {/* Card Top Row: Status + Title + Actions Dropdown */}
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="space-y-1.5 min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {(proj.status === 'in_progress' || (proj.status as string) === 'In progress') && (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#052e16] text-[#22c55e] border border-[#14532d]">
+                                      In progress
+                                    </span>
+                                  )}
+                                  {(proj.status === 'open' ||
+                                    proj.status === 'draft' ||
+                                    (proj.status as string) === 'Open') && (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#451a03] text-[#f97316] border border-[#78350f]">
+                                      Open
+                                    </span>
+                                  )}
+                                  {(proj.status === 'completed' || (proj.status as string) === 'Completed') && (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#27272a] text-[#a1a1aa] border border-[#3f3f46]">
+                                      Completed
+                                    </span>
+                                  )}
+                                  {proj.project_id_onchain !== undefined && proj.project_id_onchain !== null && (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-300 border border-indigo-500/30">
+                                      <span>✦</span> Soroban Escrow #{proj.project_id_onchain.toString()}
+                                    </span>
+                                  )}
+                                  {proj.milestones?.some((m) => m.status === 'submitted') && (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 animate-pulse">
+                                      <span>⏳</span> Timelock Active
+                                    </span>
+                                  )}
+                                </div>
+
+                                <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-blue-400 transition-colors leading-snug">
+                                  {proj.title}
+                                </h3>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-[#a1a1aa]">
+                                  <span>{proj.subtitle}</span>
+                                  {totalMs > 0 && (
+                                    <span className="text-[11px] text-emerald-400/90 font-medium">
+                                      • {approvedMs}/{totalMs} milestones approved
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                                <ProjectActionsDropdown
+                                  project={proj}
+                                  onView={() => router.push(`/projects/${proj.id}`)}
+                                  onDispute={() => setConfirmAction({ type: 'dispute', project: proj })}
+                                  onCancel={() => setConfirmAction({ type: 'cancel', project: proj })}
+                                  disputeDisabledReason={getDisputeBlockReason(proj)}
+                                  cancelDisabledReason={getCancelBlockReason(proj)}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Attached Files & Image Thumbnails */}
+                            {((proj.attachments && proj.attachments.length > 0) ||
+                              (proj.files && proj.files.length > 0)) && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {(proj.files || proj.attachments || []).map((file: any, fIdx: number) => {
+                                  const fileUrl =
+                                    typeof file === 'string' ? file : file.file_url || file.file_name;
+                                  const fileName =
+                                    typeof file === 'string' ? file : file.file_name || 'Attachment';
+                                  const isImage =
+                                    typeof fileUrl === 'string' &&
+                                    (fileUrl.match(/\.(jpg|jpeg|png|gif|webp|svg)$/i) ||
+                                      fileUrl.startsWith('data:image'));
+
+                                  if (isImage) {
+                                    return (
+                                      <div
+                                        key={fIdx}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setLightboxImage({ url: fileUrl, name: fileName });
+                                        }}
+                                        className="relative group/img cursor-pointer overflow-hidden rounded-lg border border-white/[0.1] hover:border-blue-500 transition-all shadow-sm"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={fileUrl}
+                                          alt={fileName}
+                                          className="w-12 h-12 object-cover transform group-hover/img:scale-110 transition-transform duration-200"
+                                        />
+                                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 flex items-center justify-center text-white text-[9px] font-bold transition-opacity">
+                                          🔍 Zoom
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+
+                                  return (
+                                    <span
+                                      key={fIdx}
+                                      className="text-[11px] bg-[#232326] text-[#e4e4e7] px-2.5 py-1 rounded-lg border border-white/[0.08] font-mono"
+                                    >
+                                      📄 {fileName}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Clean Utility Action Footer Bar */}
+                            <div
+                              className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setReminderProject(proj);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 cursor-pointer"
+                                >
+                                  <span aria-hidden="true">⏰</span> Reminders
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="client-audit-log-button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setAuditProject(proj);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-semibold text-indigo-300 transition-colors hover:bg-indigo-500/20 cursor-pointer"
+                                >
+                                  <span aria-hidden="true">🔗</span> Audit Log
+                                </button>
+                                <CalendarExportButton project={proj} compact label="Calendar" />
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {(proj.status === 'completed' || (proj.status as string) === 'Completed') && (
+                                  <>
+                                    <MilestoneCertificateButton project={proj} />
+                                    <DownloadReceiptButton project={proj} />
+                                  </>
+                                )}
+                                <ShareMilestoneButton project={proj} />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <Pagination
+                    totalItems={totalProjects}
+                    page={currentPage}
+                    pageSize={pageSize}
+                    itemLabel="projects"
+                    disabled={loading}
+                    scrollTarget={listRef}
+                    onPageChange={(page) => void fetchBackendProjects(page)}
+                    onPageSizeChange={(size) => void fetchBackendProjects(1, size)}
+                  />
+                </div>
               </div>
-            )}
-            <Pagination
-              totalItems={totalProjects}
-              page={currentPage}
-              pageSize={pageSize}
-              itemLabel="projects"
-              disabled={loading}
-              scrollTarget={listRef}
-              onPageChange={(page) => void fetchBackendProjects(page)}
-              onPageSizeChange={(size) => void fetchBackendProjects(1, size)}
-            />
+
+              {/* Secondary Right Rail: Network & Market Widgets (Sticky on Desktop, 2-col on Tablet, 1-col on Mobile) */}
+              <aside aria-label="Network and treasury tools" className="xl:col-span-4 min-w-0 xl:sticky xl:top-20 space-y-4">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#a1a1aa]">
+                    Network &amp; Treasury Tools
+                  </h2>
+                  <span className="text-[11px] text-emerald-400 font-medium inline-flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                    Live
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4">
+                  <GasFeeEstimatorWidget onFeeSelected={(feeStroops) => setSorobanBaseFee(feeStroops)} />
+                  <TokenPriceAlertWidget />
+                  <div className="md:col-span-2 xl:col-span-1">
+                    <CurrencyConverterWidget />
+                  </div>
+                </div>
+              </aside>
+            </div>
           </div>
         )}
 
         {/* VIEW 2: CREATE PROJECT */}
         {activeTab === 'create' && (
-          <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-6 sm:p-8 shadow-2xl transition-all duration-300">
+          <div className="max-w-4xl mx-auto bg-[#141418] border border-white/[0.08] rounded-2xl p-5 sm:p-8 shadow-2xl transition-all duration-300">
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white mb-6">
               Create project
             </h2>
@@ -1932,13 +2011,6 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
                 />
               </div>
 
-              {/* Network Gas & Soroban Fee Estimator */}
-              <div className="pt-2">
-                <GasFeeEstimatorWidget
-                  onFeeSelected={(fee) => setConfiguredFeeStroops(fee)}
-                />
-              </div>
-
               {/* Save Project Button */}
               <div className="pt-6 border-t border-[#27272a] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3">
                 {hasInsufficientBalance && (
@@ -1980,7 +2052,7 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
 
         {/* VIEW 3: APPLICANTS FOR SELECTED PROJECT */}
         {activeTab === 'applicants' && (
-          <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+          <div className="max-w-5xl mx-auto bg-[#141418] border border-white/[0.08] rounded-2xl p-5 sm:p-8 shadow-2xl space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#27272a]">
               <div>
                 <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">

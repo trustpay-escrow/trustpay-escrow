@@ -57,8 +57,28 @@ export function parseUnitsToStroops(input: string | number, decimals = 7): bigin
     throw new Error(`Invalid amount: ${str}`);
   }
 
-  // Split on decimal point
-  const [integerPart, fractionalPart = ''] = str.split('.');
+  // Expand scientific notation (e.g. (0.0000001).toString() === '1e-7') into fixed decimal string
+  const sciMatch = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(str);
+  if (sciMatch) {
+    const [, sciInt, sciFrac = '', sciExpStr] = sciMatch;
+    const exp = parseInt(sciExpStr, 10);
+    const digits = sciInt + sciFrac;
+    const decimalPos = sciInt.length + exp;
+    if (decimalPos <= 0) {
+      str = '0.' + '0'.repeat(-decimalPos) + digits;
+    } else if (decimalPos >= digits.length) {
+      str = digits + '0'.repeat(decimalPos - digits.length);
+    } else {
+      str = digits.slice(0, decimalPos) + '.' + digits.slice(decimalPos);
+    }
+  }
+
+  // Split on decimal point and reject multiple dots (e.g. '1.2.3')
+  const parts = str.split('.');
+  if (parts.length > 2) {
+    throw new Error(`Invalid amount format: ${str}`);
+  }
+  const [integerPart, fractionalPart = ''] = parts;
 
   // Validate integer part
   if (!/^\d+$/.test(integerPart)) {
@@ -189,19 +209,18 @@ export function formatStroopsForDisplay(
     return firstFractional && parseInt(firstFractional) >= 5 ? (intVal + 1n).toString() : integer;
   }
 
-  const truncated = fractional.slice(0, displayDecimals);
-  const nextDigit = fractional[displayDecimals];
-
-  if (nextDigit && parseInt(nextDigit) >= 5) {
-    // Round up
-    const rounded = (BigInt(integer + truncated) + 1n).toString();
-    if (rounded.length > integer.length) {
-      // Overflow (e.g., 9.99 -> 10.00)
-      return rounded.slice(0, -displayDecimals).padStart(1, '0') + (displayDecimals > 0 ? '.' + '0'.repeat(displayDecimals) : '');
-    }
-    const paddedFractional = rounded.slice(-displayDecimals).padStart(displayDecimals, '0');
-    return rounded.slice(0, -displayDecimals) + '.' + paddedFractional;
+  if (fractional === '') {
+    return integer;
   }
 
-  return truncated ? `${integer}.${truncated}` : integer;
+  const truncated = fractional.slice(0, displayDecimals).padEnd(displayDecimals, '0');
+  const nextDigit = fractional[displayDecimals];
+  let scaled = BigInt(integer + truncated);
+
+  if (nextDigit && parseInt(nextDigit, 10) >= 5) {
+    scaled += 1n;
+  }
+
+  const rounded = scaled.toString().padStart(displayDecimals + 1, '0');
+  return `${rounded.slice(0, -displayDecimals)}.${rounded.slice(-displayDecimals)}`;
 }

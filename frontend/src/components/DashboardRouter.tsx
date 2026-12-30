@@ -48,38 +48,72 @@ export function DashboardRouter() {
   const displayedAddress = activeWalletAddress || address;
 
   return (
-    <div className="min-h-screen bg-[#121212] text-white">
-      {/* Top Global Capability Switcher Bar */}
-      <header className="w-full bg-[#18181b] border-b border-[#27272a] px-4 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
-        <div className="flex items-center space-x-2">
-          <span className="font-extrabold text-blue-500 tracking-wider">TRUSTPAY ESCROW</span>
-          <span className="text-[#52525b]" aria-hidden="true">|</span>
-          <span className="text-[#a1a1aa]">Wallet:</span>
-          <WalletAddressCopy key={displayedAddress} address={displayedAddress} header />
-          <button
-            type="button"
-            onClick={disconnect}
-            className="text-[11px] text-[#71717a] hover:text-red-400 font-semibold underline transition-colors ml-2"
-          >
-            Disconnect
-          </button>
-        </div>
+    <div className="min-h-screen bg-[#0b0b0e] text-white selection:bg-blue-500/30">
+      {/* Sticky Global Navigation & Capability Switcher Bar */}
+      <header className="sticky top-0 z-40 w-full border-b border-white/[0.08]">
+        {/* Separate blur backdrop layer so fixed/dropdown descendants are never trapped in a backdrop-filter containing block */}
+        <div
+          className="absolute inset-0 -z-10 bg-[#0d0d11]/90 backdrop-blur-xl pointer-events-none"
+          aria-hidden="true"
+        />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs sm:text-sm">
+          {/* Left: Brand & Connected Wallet Pill */}
+          <div className="flex flex-wrap items-center justify-between lg:justify-start gap-2.5 sm:gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 rounded-lg"
+            >
+              <span
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-black text-white shadow-md shadow-blue-500/25"
+                aria-hidden="true"
+              >
+                T
+              </span>
+              <span className="font-extrabold text-white tracking-wider text-xs sm:text-sm group-hover:text-blue-400 transition-colors">
+                TRUSTPAY <span className="text-blue-400">ESCROW</span>
+              </span>
+            </Link>
 
-        {/* Right Section: Notification Bell & Mode Switcher */}
-        <div className="flex items-center space-x-4">
-          <Link href="/analytics" className="text-blue-400 hover:underline">Analytics</Link>
-          <OrgWalletSwitcher />
-          <NotificationBell />
+            <span className="hidden sm:inline text-white/15" aria-hidden="true">|</span>
 
-          <div className="flex items-center space-x-2">
-            <span className="text-[#a1a1aa] font-medium text-xs">Viewing as:</span>
-            <RoleSwitcher />
+            <div className="inline-flex items-center flex-wrap gap-2 rounded-xl bg-white/[0.04] border border-white/[0.08] px-2.5 py-1.5">
+              <span className="text-[#a1a1aa] text-xs font-medium">Wallet:</span>
+              <WalletAddressCopy key={displayedAddress} address={displayedAddress} header />
+              <span className="text-white/15" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={disconnect}
+                className="text-[11px] text-[#a1a1aa] hover:text-red-400 font-semibold transition-colors cursor-pointer"
+              >
+                Disconnect
+              </button>
+            </div>
+          </div>
+
+          {/* Right: Analytics, Org Switcher, Notifications & Role Switcher */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 pt-2 lg:pt-0 border-t border-white/[0.06] lg:border-t-0">
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <Link
+                href="/analytics"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors"
+              >
+                <span aria-hidden="true">📈</span>
+                <span>Analytics</span>
+              </Link>
+              <OrgWalletSwitcher />
+              <NotificationBell />
+            </div>
+
+            <div className="flex items-center gap-2 pl-0 sm:pl-2 sm:border-l sm:border-white/[0.08]">
+              <span className="text-[#a1a1aa] font-medium text-xs hidden sm:inline">Viewing as:</span>
+              <RoleSwitcher />
+            </div>
           </div>
         </div>
       </header>
 
       {/* Render Active View matching Capability */}
-      <main id="main-content" tabIndex={-1}>
+      <main id="main-content" tabIndex={-1} className="relative">
         {activeRole === 'client' && <ClientDashboard />}
         {activeRole === 'freelancer' && <FreelancerDashboard />}
         {activeRole === 'arbiter' && <ArbiterDashboard />}

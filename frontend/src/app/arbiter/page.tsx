@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Header from '@/components/Header';
 import { useWalletStore } from '@/store/walletStore';
 import { useArbitration } from '@/hooks/useArbitration';
 import { ArbiterVotingCard } from '@/components/ArbiterVotingCard';
@@ -60,13 +61,14 @@ export default function ArbiterPortalPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
+    <div className="min-h-screen bg-[#0b0b0e] text-[#f4f4f5] flex flex-col">
+      <Header />
+      <main id="main-content" tabIndex={-1} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        <div className="flex items-center justify-between gap-4 flex-wrap pb-5 border-b border-white/[0.08]">
           <div>
-            <Link href="/projects" className="text-xs text-indigo-400 hover:underline">← Back to Projects</Link>
-            <h1 className="text-3xl font-extrabold text-white mt-1">Arbiter Governance Portal</h1>
-            <p className="text-sm text-slate-400 mt-1">
+            <Link href="/projects" className="text-xs font-semibold text-indigo-400 hover:underline">← Back to Projects</Link>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">Arbiter Governance Portal</h1>
+            <p className="text-xs sm:text-sm text-[#a1a1aa] mt-1">
               Stake, review disputed escrows, and cast consensus settlement votes.
             </p>
           </div>
@@ -74,7 +76,7 @@ export default function ArbiterPortalPage() {
             type="button"
             onClick={() => void refresh()}
             disabled={refreshing}
-            className="px-4 py-2 rounded-xl bg-[#18181b] hover:bg-[#27272a] border border-[#333338] text-white text-xs font-bold transition-colors"
+            className="px-4 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-white text-xs font-bold transition-colors cursor-pointer"
           >
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
@@ -155,7 +157,7 @@ export default function ArbiterPortalPage() {
             ))
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

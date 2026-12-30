@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { StrKey } from '@stellar/stellar-sdk';
 import request from 'supertest';
 import { fakeSupabase } from './helpers/fakeSupabase.js';
 import { CLIENT, FREELANCER, OUTSIDER, USERS, bearer } from './helpers/actors.js';
+
+const CONTRACT_STRICT = StrKey.encodeContract(Buffer.alloc(32, 0x11));
+const CONTRACT_IDEMP = StrKey.encodeContract(Buffer.alloc(32, 0x22));
+const TOKEN_USDC_CONTRACT = StrKey.encodeContract(Buffer.alloc(32, 0x33));
 
 vi.mock('../config/supabase.js', async () => {
   const { fakeSupabase } = await import('./helpers/fakeSupabase.js');
@@ -192,10 +197,10 @@ describe('POST /api/projects — atomic multi-table creation & idempotency (#359
     });
 
     const res = await create(CLIENT, {
-      contract_id: 'CESCROW_STRICT',
+      contract_id: CONTRACT_STRICT,
       project_id_onchain: 42,
       token: 'USDC',
-      token_address: 'CTOKEN_USDC',
+      token_address: TOKEN_USDC_CONTRACT,
       retainer_config: { cadence: 'monthly' },
     });
 
@@ -205,16 +210,16 @@ describe('POST /api/projects — atomic multi-table creation & idempotency (#359
     const projectInsertLogs = fakeSupabase.log.filter((l) => l.table === 'projects' && l.op === 'insert');
     expect(projectInsertLogs).toHaveLength(1);
     expect(projectInsertLogs[0].payload[0]).toMatchObject({
-      contract_id: 'CESCROW_STRICT',
+      contract_id: CONTRACT_STRICT,
       project_id_onchain: 42,
       token: 'USDC',
-      token_address: 'CTOKEN_USDC',
+      token_address: TOKEN_USDC_CONTRACT,
     });
   });
 
   it('handles duplicate POST /api/projects with the same (contract_id, project_id_onchain) idempotently', async () => {
     const payload = {
-      contract_id: 'CESCROW_IDEMP',
+      contract_id: CONTRACT_IDEMP,
       project_id_onchain: 77,
       milestones: [{ title: 'M1', amount: 500 }],
     };

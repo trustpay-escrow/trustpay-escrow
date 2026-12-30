@@ -120,14 +120,14 @@ export function ArbiterDashboard() {
   const resolvedDisputesList = disputes.filter((d) => d.status === 'resolved');
 
   return (
-    <div data-testid="arbiter-dashboard" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <div data-testid="arbiter-dashboard" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8">
       {/* Arbiter Hero & Metrics Card */}
-      <div className="bg-gradient-to-br from-[#1c1917] via-[#18181b] to-[#09090b] border border-amber-500/20 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+      <div className="bg-gradient-to-br from-[#1c1917] via-[#141418] to-[#0d0d11] border border-amber-500/20 rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-amber-500/10">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6 border-b border-amber-500/10">
           <div>
-            <div className="flex items-center gap-2 mb-2">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-500/15 text-amber-400 border border-amber-500/30">
                 ⚖️ Arbiter Chamber
               </span>
@@ -135,7 +135,7 @@ export function ArbiterDashboard() {
                 {address ? `${address.slice(0, 6)}...${address.slice(-4)}` : 'Arbiter Identity'}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight">
               Dispute Resolution & Consensus Center
             </h1>
             <p className="text-xs sm:text-sm text-[#a1a1aa] mt-1">
@@ -143,10 +143,10 @@ export function ArbiterDashboard() {
             </p>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setActiveTab('disputes')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'disputes'
                   ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30'
                   : 'bg-[#27272a] text-[#a1a1aa] hover:text-white'
@@ -156,7 +156,7 @@ export function ArbiterDashboard() {
             </button>
             <button
               onClick={() => setActiveTab('resolved')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'resolved'
                   ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30'
                   : 'bg-[#27272a] text-[#a1a1aa] hover:text-white'
@@ -168,26 +168,26 @@ export function ArbiterDashboard() {
         </div>
 
         {/* Metrics Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-6">
-          <div className="bg-[#1e1e24]/80 p-4 rounded-2xl border border-[#33333b]">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-6">
+          <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/[0.08]">
             <span className="text-xs text-[#a1a1aa]">Active Disputes</span>
-            <div className="text-2xl font-black text-amber-400 mt-1">
+            <div className="text-xl sm:text-2xl font-black text-amber-400 mt-1">
               {activeDisputesList.length}
             </div>
           </div>
-          <div className="bg-[#1e1e24]/80 p-4 rounded-2xl border border-[#33333b]">
+          <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/[0.08]">
             <span className="text-xs text-[#a1a1aa]">Resolved Escrows</span>
-            <div className="text-2xl font-black text-emerald-400 mt-1">
+            <div className="text-xl sm:text-2xl font-black text-emerald-400 mt-1">
               {resolvedDisputesList.length}
             </div>
           </div>
-          <div className="bg-[#1e1e24]/80 p-4 rounded-2xl border border-[#33333b]">
+          <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/[0.08]">
             <span className="text-xs text-[#a1a1aa]">Arbitrated Volume</span>
-            <div className="text-2xl font-black text-indigo-400 mt-1">$6,500 USDC</div>
+            <div className="text-xl sm:text-2xl font-black text-indigo-400 mt-1">$6,500 USDC</div>
           </div>
-          <div className="bg-[#1e1e24]/80 p-4 rounded-2xl border border-[#33333b]">
+          <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/[0.08]">
             <span className="text-xs text-[#a1a1aa]">Consensus Finality</span>
-            <div className="text-2xl font-black text-white mt-1">99.2%</div>
+            <div className="text-xl sm:text-2xl font-black text-white mt-1">99.2%</div>
           </div>
         </div>
       </div>
@@ -233,14 +233,14 @@ export function ArbiterDashboard() {
                     {disp.disputeReason}
                   </p>
 
-                  <div className="flex items-center gap-4 text-xs font-mono text-[#71717a] pt-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-[#71717a] pt-1">
                     <span>Client: {disp.client}</span>
-                    <span>•</span>
+                    <span aria-hidden="true">•</span>
                     <span>Freelancer: {disp.freelancer}</span>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row md:flex-col items-end gap-3 shrink-0">
+                <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-3 pt-3 md:pt-0 border-t border-white/[0.06] md:border-t-0 shrink-0">
                   <div className="text-right">
                     <span className="text-[11px] text-[#a1a1aa] block">Escrow Amount</span>
                     <span className="text-xl font-black text-amber-400">

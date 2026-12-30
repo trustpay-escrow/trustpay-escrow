@@ -15,7 +15,11 @@ import {
   type SorobanTxResult,
   type TxStage,
 } from '@/lib/soroban';
-import { sumAmountsExact, formatStroopsToUnits, amountsEqualExact } from '@/lib/stroops';
+import {
+  sumAmountsExact,
+  formatStroopsToUnits,
+  parseUnitsToStroops,
+} from '@/lib/stroops';
 
 export interface BulkPayoutMilestone {
   /** Stable selection key: `${projectId}:${milestoneIndex}`. */
@@ -125,12 +129,18 @@ export function calculateBulkPayoutTotals(
     : DEFAULT_SOROBAN_BASE_FEE;
   const networkFeeStroops = baseFee * Math.max(1, selected.length);
 
-  const remainingBalance =
-    options.balance === undefined || options.balance === null
-      ? null
-      : Number(
-          formatStroopsToUnits(sumAmountsExact([String(options.balance), String(-payoutTotal)]))
-        );
+  let remainingBalance: number | null = null;
+  if (options.balance !== undefined && options.balance !== null) {
+    const isNegativeBalance = options.balance < 0;
+    const balanceStroops = isNegativeBalance
+      ? -parseUnitsToStroops(String(Math.abs(options.balance)))
+      : parseUnitsToStroops(String(options.balance));
+    const diffStroops = balanceStroops - payoutTotalStroops;
+    remainingBalance =
+      diffStroops < 0n
+        ? -Number(formatStroopsToUnits(-diffStroops))
+        : Number(formatStroopsToUnits(diffStroops));
+  }
 
   return {
     count: selected.length,

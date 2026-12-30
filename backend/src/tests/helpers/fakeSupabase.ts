@@ -11,6 +11,14 @@ type Row = Record<string, any>;
 type Filter = (row: Row) => boolean;
 
 const RELATION_RE = /(\w+):(\w+)\([^)]*\)/g;
+const FK_TABLES: Record<string, string> = {
+  project_id: 'projects',
+  client_id: 'users',
+  freelancer_id: 'users',
+  arbiter_id: 'users',
+  milestone_id: 'milestones',
+  dispute_id: 'disputes',
+};
 
 class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }> {
   private filters: Filter[] = [];
@@ -62,8 +70,54 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
     this.filters.push((r) => (val === null ? r[col] === null || r[col] === undefined : r[col] === val));
     return this;
   }
-  not(col: string, op: 'is', val: any) {
-    this.filters.push((r) => (val === null ? r[col] != null : r[col] !== val));
+  not(col: string, op: 'is' | 'eq', val: any) {
+    if (op === 'is' && val === null) {
+      this.filters.push((r) => r[col] !== null && r[col] !== undefined);
+    } else if (op === 'eq') {
+      this.filters.push((r) => r[col] !== val);
+    } else {
+      this.filters.push((r) => (val === null ? r[col] != null : r[col] !== val));
+    }
+    return this;
+  }
+  lt(col: string, val: any) {
+    this.filters.push((r) => r[col] !== null && r[col] !== undefined && r[col] < val);
+    return this;
+  }
+  lte(col: string, val: any) {
+    this.filters.push((r) => r[col] !== null && r[col] !== undefined && r[col] <= val);
+    return this;
+  }
+  gte(col: string, val: any) {
+    this.filters.push((r) => r[col] !== null && r[col] !== undefined && r[col] >= val);
+    return this;
+  }
+  /** Supports `col.eq.val`, `col.neq.val`, and `col.is.null` clauses separated by commas. */
+  or(expr: string) {
+    const clauses = expr.split(',').map((raw) => raw.trim());
+    this.filters.push((r) =>
+      clauses.some((clause) => {
+        const eqIdx = clause.indexOf('.eq.');
+        if (eqIdx !== -1) {
+          const col = clause.slice(0, eqIdx);
+          const val = clause.slice(eqIdx + 4);
+          return String(r[col]) === val;
+        }
+        const neqIdx = clause.indexOf('.neq.');
+        if (neqIdx !== -1) {
+          const col = clause.slice(0, neqIdx);
+          const val = clause.slice(neqIdx + 5);
+          return String(r[col]) !== val;
+        }
+        const isIdx = clause.indexOf('.is.');
+        if (isIdx !== -1) {
+          const col = clause.slice(0, isIdx);
+          const val = clause.slice(isIdx + 4);
+          return val === 'null' ? r[col] === null || r[col] === undefined : String(r[col]) === val;
+        }
+        return false;
+      })
+    );
     return this;
   }
   order() {
@@ -88,8 +142,9 @@ class FakeQuery implements PromiseLike<{ data: any; error: any; count?: number }
   private embed(row: Row): Row {
     const out = { ...row };
     for (const [, alias, fk] of this.columns.matchAll(RELATION_RE)) {
-      const related = this.db.table(alias).find((r) => r.id === row[fk]);
-      if (alias === 'projects' && related && this.columns.includes('client:client_id(')) {
+      const targetTable = FK_TABLES[fk] ?? alias;
+      const related = this.db.table(targetTable).find((r) => r.id === row[fk]);
+      if (targetTable === 'projects' && related && this.columns.includes('client:client_id(')) {
         const users = this.db.table('users');
         out[alias] = {
           ...related,

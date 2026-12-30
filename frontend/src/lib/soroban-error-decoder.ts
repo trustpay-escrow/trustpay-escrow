@@ -58,6 +58,7 @@ export enum ContractErrorCode {
   NoFundsToRefund = 48,
   AlreadyVoted = 49,
   TokenNotAllowed = 50,
+  ContractPaused = 51,
 }
 
 export interface ErrorDefinition {
@@ -480,6 +481,14 @@ export const KNOWN_CONTRACT_ERRORS: Record<number, ErrorDefinition> = {
     title: 'Token Not Allowed',
     message: 'This token is outside the escrow contract’s allowlist.',
     suggestedFix: 'Choose a token supported by the escrow contract.',
+    category: 'state',
+  },
+  [ContractErrorCode.ContractPaused]: {
+    code: 51,
+    name: 'ContractPaused',
+    title: 'Contract Paused',
+    message: 'The escrow contract is currently paused by the administrator.',
+    suggestedFix: 'Wait for the administrator to unpause the contract before submitting new state-changing transactions.',
     category: 'state',
   },
 };

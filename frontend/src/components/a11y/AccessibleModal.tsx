@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useRef, type RefObject } from 'react';
+import React, { useEffect, useRef, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 export interface AccessibleModalProps {
@@ -21,6 +22,7 @@ export interface AccessibleModalProps {
 /**
  * Shared WCAG 2.1 AA modal dialog shell providing `role="dialog"`, `aria-modal="true"`,
  * Tab/Shift+Tab focus trapping, LIFO Escape handling, pointer-origin backdrop dismissal,
+ * viewport-level portal mounting (avoiding ancestor backdrop-filter/transform traps),
  * and automatic focus restoration to the triggering element on close.
  */
 export function AccessibleModal({
@@ -33,7 +35,7 @@ export function AccessibleModal({
   initialFocusRef,
   returnFocusRef,
   closeOnBackdropClick = true,
-  backdropClassName = 'fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4',
+  backdropClassName = 'fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4',
   dialogClassName = '',
   children,
 }: AccessibleModalProps) {
@@ -47,9 +49,18 @@ export function AccessibleModal({
     returnFocusRef,
   });
 
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  return (
+  const modalContent = (
     <div
       className={backdropClassName}
       onMouseDown={(event) => {
@@ -80,4 +91,10 @@ export function AccessibleModal({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+
+  return modalContent;
 }
