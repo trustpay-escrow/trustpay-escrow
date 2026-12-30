@@ -8,6 +8,14 @@ import { toSafeExternalUrl } from '@/lib/validators';
 import { ReputationScorecard, ReputationTierBadge } from './ReputationScorecard';
 import { CryptoId } from '@/components/ui/CryptoId';
 import { StarButton } from '@/components/StarredFreelancersList';
+import { AddressBadge } from './AddressBadge';
+import { ZkAttestationBadge } from './ZkAttestationBadge';
+import { EmbeddedDemoSandbox } from './EmbeddedDemoSandbox';
+import { ProposalExpirationBadge, formatTimeRemaining } from './ProposalExpirationBadge';
+import { TruncatedText } from './TruncatedText';
+import { announcePolite } from '@/components/a11y/LiveAnnouncer';
+import { CounterOfferSummary } from '@/components/ProposalCounterOfferModal';
+import type { CounterOffer } from '@/lib/counter-offer';
 
 export interface ApplicantCardData {
   id: string;
@@ -165,7 +173,10 @@ export function ApplicantCard({
             Freelancer Stellar Address
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs sm:text-sm text-white bg-[#232326] px-3 py-1 rounded-xl border border-[#333338] select-all break-all">
+            <span
+              data-crypto-id=""
+              className="font-mono tracking-tight text-xs sm:text-sm text-white bg-[#232326] px-3 py-1 rounded-xl border border-[#333338] select-all break-all"
+            >
               {walletAddr}
             </span>
             <AddressBadge address={walletAddr} showExplorerLink={true} />

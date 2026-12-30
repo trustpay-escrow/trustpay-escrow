@@ -69,9 +69,9 @@ export function MobileBottomNav({
 
             <div className="grid grid-cols-1 gap-2.5 pt-1">
               <Link
-                href="/create-project"
+                href="/projects/create"
                 onClick={() => setIsDrawerOpen(false)}
-                className="flex items-center gap-3 p-3.5 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-[#333338] text-white transition-all active:scale-98 min-h-[48px]"
+                className="flex items-center gap-3 p-3.5 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-white/[0.08] text-white transition-all active:scale-98 min-h-[48px]"
               >
                 <span className="w-10 h-10 rounded-lg bg-indigo-600/20 text-indigo-400 flex items-center justify-center text-lg font-bold">
                   +
@@ -85,7 +85,7 @@ export function MobileBottomNav({
               <Link
                 href="/projects"
                 onClick={() => setIsDrawerOpen(false)}
-                className="flex items-center gap-3 p-3.5 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-[#333338] text-white transition-all active:scale-98 min-h-[48px]"
+                className="flex items-center gap-3 p-3.5 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-white/[0.08] text-white transition-all active:scale-98 min-h-[48px]"
               >
                 <span className="w-10 h-10 rounded-lg bg-emerald-600/20 text-emerald-400 flex items-center justify-center text-lg">
                   🔍
@@ -95,6 +95,25 @@ export function MobileBottomNav({
                   <div className="text-xs text-zinc-400">Explore open client escrow listings</div>
                 </div>
               </Link>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <Link
+                  href="/analytics"
+                  onClick={() => setIsDrawerOpen(false)}
+                  className="flex items-center gap-2.5 p-3 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-white/[0.08] text-white transition-all min-h-[48px]"
+                >
+                  <span aria-hidden="true">📈</span>
+                  <span className="text-xs font-semibold">Analytics</span>
+                </Link>
+                <Link
+                  href="/transactions"
+                  onClick={() => setIsDrawerOpen(false)}
+                  className="flex items-center gap-2.5 p-3 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-white/[0.08] text-white transition-all min-h-[48px]"
+                >
+                  <span aria-hidden="true">🧾</span>
+                  <span className="text-xs font-semibold">Transactions</span>
+                </Link>
+              </div>
             </div>
           </div>
         </div>

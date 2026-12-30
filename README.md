@@ -1,382 +1,180 @@
 # TrustPay Escrow 🛡️
 
 [![CI Pipeline](https://github.com/trustpay-escrow/trustpay-escrow/actions/workflows/ci.yml/badge.svg)](https://github.com/trustpay-escrow/trustpay-escrow/actions/workflows/ci.yml)
-[![Branch: contributions](https://img.shields.io/badge/Branch-contributions-purple.svg)](CONTRIBUTING.md)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Stellar Soroban](https://img.shields.io/badge/Stellar-Soroban-purple.svg)](https://soroban.stellar.org)
-[![Rust](https://img.shields.io/badge/Rust-2021-orange.svg)](https://www.rust-lang.org)
-[![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org)
-[![Tests: Vitest Passing](https://img.shields.io/badge/Tests-100%25%20Passing-brightgreen.svg)](SUBMISSION.md)
-[![Drips: Protocol Ready](https://img.shields.io/badge/Drips-Protocol%20Ready-blue.svg)](FUNDING.json)
+[![Stellar Hacks: Full Orbit](https://img.shields.io/badge/Stellar%20Hacks-Full%20Orbit%20'26-blue.svg)](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
+[![Stellar Soroban](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-purple.svg)](https://stellar.expert/explorer/testnet/contract/CBXZUITX6YQHHUD3YX7I7KP2L5M4GOOOGTMEYLCIKK2MUEMVCQOPXBLA)
+[![Rust](https://img.shields.io/badge/Rust-wasm32v1--none-orange.svg)](contracts/trustpay-escrow/src/lib.rs)
+[![Next.js 16](https://img.shields.io/badge/Next.js-16-black.svg)](frontend/package.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**A Stellar-native milestone escrow and yield-optimizing payment platform for transparent, trustless gig economy settlement.**
+**Non-custodial Stellar Soroban milestone escrow, collaborative team splits, DAO treasury compatibility, decentralized arbiter staking, and Blend yield routing for global freelance & B2B settlement.**
 
-[📋 Reviewer Submission Matrix](SUBMISSION.md) | [⚙️ Environment Guide](ENVIRONMENT.md) | [🧩 UI Components](docs/COMPONENTS.md) | [📜 Contract Calls](docs/CONTRACT_CALLS.md) | [🤝 Contributing (contributions branch)](CONTRIBUTING.md)
+[🚀 How to Run](#how-to-run) | [🔗 Live Testnet Proof](#live-stellar-testnet-deployment--on-chain-proof) | [🤖 AGENTS.md](AGENTS.md) | [✅ What's Live vs. Preview](#honest-status-whats-live-vs-preview) | [📜 Contract Calls](docs/CONTRACT_CALLS.md) | [⚙️ Environment Guide](ENVIRONMENT.md)
 
 ---
 
-## Overview
+## Live Stellar Testnet Deployment & On-Chain Proof
 
-TrustPay Escrow is a decentralized payment infrastructure and web application built on the **Stellar blockchain** using **Soroban smart contracts**. It resolves the core trust dilemma inherent in client-freelancer relationships: clients hesitate to pay full amounts upfront, while freelancers risk non-payment after delivering work.
+TrustPay Escrow is deployed and verified end-to-end on **Stellar Testnet** (`Test SDF Network ; September 2015`):
 
-TrustPay Escrow solves this by locking funds in a non-custodial Soroban smart contract upon project initialization. Funds are automatically released milestone by milestone as work is submitted and approved. If disputes arise, a designated arbiter resolves the locked funds according to verifiable contract rules. Additionally, TrustPay Escrow integrates optional yield optimization protocols (such as Blend) to generate yield on escrowed balances while work is in progress.
+| Artifact | Value / Verification Link |
+| --- | --- |
+| **Soroban Escrow Contract ID** | [`CBXZUITX6YQHHUD3YX7I7KP2L5M4GOOOGTMEYLCIKK2MUEMVCQOPXBLA`](https://stellar.expert/explorer/testnet/contract/CBXZUITX6YQHHUD3YX7I7KP2L5M4GOOOGTMEYLCIKK2MUEMVCQOPXBLA) |
+| **Verified WASM SHA-256** | `85019b92d44c1cb87e010b0016c1ada9774e762d4f28fbeb7fc675fd58175978` (`101,229 bytes`, `wasm32v1-none` + `wasm-opt -Oz`, ABI verified) |
+| **Tx 1 — Upload Contract WASM** | [`f4037210...76ba5e5`](https://stellar.expert/explorer/testnet/tx/f40372103403f74ae28feae5485579a34b1a8bfbf08ec9f8d71a5228e76ba5e5) |
+| **Tx 2 — Deploy Contract Instance** | [`fc3a1cb1...3f99b3d`](https://stellar.expert/explorer/testnet/tx/fc3a1cb1e634c18a409db54509a1fea617367280a4c7a58548912007a3f99b3d) |
+| **Tx 3 — `initialize(admin, None)`** | [`8e1eb477...32fff2b`](https://stellar.expert/explorer/testnet/tx/8e1eb477c424710e833291a6ebd446ce1ab4bfc2ddd6e1057e120b50732fff2b) |
+| **Tx 4 — `create_project` (10 XLM locked, Project #1)** | [`b0f535ea...cce8fcf`](https://stellar.expert/explorer/testnet/tx/b0f535eac21e2afb23024a0586cb0f74e4a5076f75da59a09777a5eaecce8fcf) |
+| **Tx 5 — `submit_milestone` (IPFS deliverable hash)** | [`98009b6a...a28bd28`](https://stellar.expert/explorer/testnet/tx/98009b6a11cba0def81c99271a938bd74d8a3778fa5344d8e913d3302a28bd28) |
+| **Tx 6 — `approve_milestone` (10 XLM released to freelancer)** | [`1621c398...61b20a8`](https://stellar.expert/explorer/testnet/tx/1621c39842059cf5dde31b2967d73bd1be6ca8f66f5364935b773a89261b20a8) |
 
----
+Judges can reproduce a fresh Testnet deployment and full on-chain escrow lifecycle in ~45 seconds (zero secrets needed — uses Friendbot):
 
-## Problem Statement
-
-The global freelance and gig economy faces several systemic payment issues:
-
-1. **Upfront Payment Risk for Clients:** Paying in advance leaves clients exposed to incomplete work, missed deadlines, or ghosting by contractors.
-2. **Delivery Risk for Freelancers:** Delivering finished deliverables before payment subjects freelancers to chargeback risks, non-payment, and arbitrary fee cuts.
-3. **High Intermediary Fees:** Traditional freelancing platforms charge between 10% and 20% in custody and service fees for basic escrow services.
-4. **Lack of Payout Finality & Idle Capital:** Traditional escrow services hold funds in non-yielding bank accounts with slow cross-border clearing times and currency conversion surcharges.
-
----
-
-## Solution
-
-TrustPay Escrow leverages Stellar and Soroban smart contracts to create a low-cost, high-speed, milestone-based escrow network:
-
-- **Non-Custodial Escrow:** Funds live inside the deployed Soroban smart contract—neither TrustPay nor any centralized party retains custody.
-- **Milestone-Based Release:** Total project budgets are divided into milestones. As the freelancer submits each milestone, client approval triggers an instant on-chain transfer.
-- **USDC & Multi-Asset Settlement:** Payments settle natively in USDC or XLM on Stellar with near-instant finality and minimal transaction fees.
-- **Yield Optimization (Blend Protocol):** Escrowed principal can optionally earn yield via Stellar lending protocols, distributing earned yield between the client and platform upon completion.
-- **Arbiter Dispute Path:** Disputed milestones freeze remaining contract funds until a designated arbiter signs off on a split settlement.
-
----
-
-## Why This Project Matters
-
-Payment settlement is a high-frequency, real-world utility use case. TrustPay Escrow moves everyday commercial transactions onto the Stellar network, replacing centralized payment processing with transparent smart contracts.
-
-For the Stellar ecosystem, TrustPay Escrow:
-- **Drives Recurring Transaction Volume:** Converts real-world freelancing activity into wallet interactions, asset transfers, and contract executions.
-- **Increases Stablecoin Velocity:** Keeps native USDC circulating within productive economic agreements on Stellar.
-- **Demonstrates Soroban Capability:** Showcases advanced Soroban features, including multi-party authorization, stateful milestone tracking, token transfers, and yield integration.
-
----
-
-## Core Features
-
-- **Soroban Milestone Escrow Contract:** Stateful logic written in Rust, compiled to WASM, enforcing project lifecycles (`Active`, `Disputed`, `Completed`).
-- **Blend Yield Integration:** Optional yield generation splitting principal between liquid reserves and yield protocols.
-- **Single-Identity Multi-Role Dashboards:** Toggle between **Client** and **Freelancer** roles within a single connected Stellar wallet.
-- **Proposal & Application Management:** Freelancers apply with custom quotes; clients review, accept, or deny proposals with clean backend cleanup.
-- **Project File Attachments:** Secure off-chain file uploads stored in Supabase with lightbox image previews.
-- **Automated Timelocks & Notifications:** Express background cron jobs monitor milestone deadlines, auto-release inactive approvals, and send real-time user notifications.
-- **On-Chain Dispute Arbitration:** Built-in dispute pathway for client or freelancer intervention with arbiter resolution logic.
-- **Liquidity Depth Optimizer:** For escrows above 10,000 units, the create-project form previews AMM pool reserves, flags slippage above 1.0%, and recommends multi-tranche deposits for DEX funding paths.
-
----
-
-## How It Works
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Client
-    participant Frontend as Next.js UI
-    participant Backend as Express API / Supabase
-    participant Contract as Soroban Contract
-    actor Freelancer
-    actor Arbiter
-
-    Client->>Frontend: Create Project & Define Milestones
-    Frontend->>Contract: create_project() (Deposit USDC/XLM)
-    Contract-->>Frontend: Returns Project ID
-    Frontend->>Backend: Sync Project Metadata & Attachments
-    
-    Freelancer->>Frontend: Submit Proposal / Application
-    Client->>Frontend: Accept Proposal
-    
-    Freelancer->>Frontend: Submit Milestone Work
-    Frontend->>Contract: submit_milestone(project_id, index)
-    
-    alt Client Approves
-        Client->>Frontend: Approve Milestone
-        Frontend->>Contract: approve_milestone(project_id, index)
-        Contract->>Freelancer: Auto-transfer Milestone Funds (+ Yield if completed)
-    else Dispute Raised
-        Client/Freelancer->>Frontend: Raise Dispute
-        Frontend->>Contract: raise_dispute(project_id)
-        Arbiter->>Frontend: Resolve Dispute Split
-        Frontend->>Contract: resolve_dispute(project_id, client_amt, freelancer_amt)
-    end
+```bash
+node scripts/deploy-testnet.mjs target/wasm32v1-none/release/trustpay_escrow.optimized.wasm
 ```
 
-### Detailed Workflow
+---
 
-1. **Project Initialization:** The Client creates a project, specifies milestone amounts, selects an arbiter, and calls `create_project` on the Soroban contract. Total funds are locked in escrow.
-2. **Proposal Acceptance:** Freelancers apply with proposals. Upon Client acceptance, the Freelancer address is bound to the on-chain project.
-3. **Milestone Submission:** Upon completing work, the Freelancer calls `submit_milestone`.
-4. **Approval & Release:** The Client reviews and calls `approve_milestone`. The contract immediately transfers the milestone funds to the Freelancer.
-5. **Completion & Yield Distribution:** When the final milestone is approved, the project state transitions to `Completed`. If yield optimization was enabled, accumulated yield is calculated and distributed according to protocol parameters (70% Client / 30% Platform).
+## Who It Is For & Why It Matters
+
+Global freelance, DAO contributor, and cross-border B2B contracts still suffer from **10–20% platform escrow fees**, slow settlement, upfront payment risk for clients, non-payment risk for contractors, and idle locked capital.
+
+**TrustPay Escrow** turns Stellar + Soroban into a full-lifecycle programmable settlement layer:
+- **Clients & DAOs** fund non-custodial milestone escrows (including direct **DAO smart-account / `CustomAccountInterface` compatibility**, **batch milestone approvals**, and **retainer / collaborative team splits**) in native Stellar stablecoins (**USDC, EURC, PYUSD, XLM**).
+- **Freelancers & Agencies** get cryptographic delivery proofs, **7-day self-executing auto-release timelocks**, basis-point team revenue splits, and **pull-fallback claimable vaults** so regulated SAC transfer restrictions never lock or lose payouts.
+- **Arbiters** stake collateral on-chain, rule via **2-of-3 multisig consensus**, earn arbitration fees, and face **14-day inactivity slashing** with automatic timeout refunds to prevent stalled disputes.
 
 ---
 
-## Stellar Ecosystem Alignment
+## What Was Built for Stellar Hacks: Full Orbit (Dec 14, 2026 – Jan 1, 2027)
 
-TrustPay Escrow is built specifically for the Stellar network:
+Connecting multiple tracks from **Stellar's '26 Mixtape** (Varial / smart accounts, multi-stablecoin regulated SACs, Blend yield accounting, real-time Soroban indexing):
 
-- **Fast Finality:** 3-5 second ledger settlement ensures freelancers receive funds instantly upon approval.
-- **Ultra-Low Transaction Costs:** Contract invocations and payment releases cost fractions of a cent.
-- **Native USDC Integration:** Eliminates currency volatility by settling contracts in Stellar-native USDC.
-- **Freighter Wallet Support:** Seamless transaction signing via standard web3 Stellar browser extensions.
+### Soroban Smart Contract (`contracts/trustpay-escrow/src/lib.rs`)
+- **Multi-Freelancer Collaborative Splits (`#460`)**: Basis-point (`BPS_DENOMINATOR = 10_000`) payout splits across up to multiple team recipients with exact dust handling.
+- **Pull-Fallback Claimable Payout Vault (`#461`)**: If a direct token transfer fails (e.g., regulated SAC clawback/trustline pause), funds credit to an on-chain claimable balance (`claim_payout`) instead of reverting settlement.
+- **Token Allowlist Governance, Balance-Delta & CEI Guards (`#462`)**: Admin-governed token allowlist, actual balance-delta verification on deposits, strict Checks-Effects-Interactions ordering, and contract solvency assertions.
+- **Decentralized Arbiter Staking & 14-Day Inactivity Slashing (`#463`)**: `stake_arbiter`, unbonding cooldowns, arbiter fee basis points, and automatic slashing on dispute timeouts.
+- **Atomic Batch Milestone Approvals (`#464`)**: `batch_approve_milestones` releases multiple submitted milestones in a single transaction signature.
+- **DAO Treasury / Smart-Account Compatibility (`#465`)**: `create_project_internal` separation with `CustomAccountInterface` + DAO treasury governance proposal calldata generator.
+- **Sequential Milestone DAGs, Assignment Consent & Timelocked Upgrades (`#484`, `#517`, `#521`)**: Optional prerequisite ordering, freelancer `accept_assignment`/`decline_assignment`, configurable review/dispute windows, dispute evidence history, cold-vault payouts, and automated WASM ABI validation (`frontend/check-escrow-wasm.mts`).
 
----
+### Express 5 / Prisma Backend (`backend/`)
+- **Live Blend Pool APY Oracle & Soroban RPC Verifier (`#357`, `#360`)**: Simulates Soroban reserve queries with Redis/in-memory caching and verifies on-chain project/milestone bindings before accepting off-chain state updates.
+- **Atomic Creation, Invariants & Typed Prisma Repositories (`#358`, `#359`, `#363`, `#366`)**: Exact 7-decimal stroop budget-sum validation, cyclic dependency DAG rejection, multi-table rollback on failure, and Prisma 7 + Supabase parity.
+- **Production Security & Real-Time Infra (`#450`, `#480`–`#483`, `#502`)**: SEP-0010 Web Auth, CSRF guard, one-time opaque SSE stream tickets, Redis SSE/Yjs backplane, distributed worker locks, OpenAPI 3.1 interactive docs (`/api/docs`), and multi-channel milestone deadline reminders (In-App, Browser Push, Telegram Bot).
 
-## Specific Benefits to the Stellar Blockchain
-
-### Increased Network Utility
-TrustPay Escrow creates sustained on-chain activity by anchoring real-world freelance agreements to Stellar contracts and token balances.
-
-### Adoption Driver for Web2 & Web3 Workers
-By offering a intuitive user interface and wallet login, TrustPay Escrow serves as an onboarding ramp for freelancers and companies entering the Stellar ecosystem.
-
-### Strategic Ecosystem Value
-The Soroban escrow contract serves as a foundational open-source primitive that can be reused for trade finance, marketplace checkouts, grant distribution, and gig economy platforms across Stellar.
-
----
-
-## Technical Architecture
-
-TrustPay Escrow uses a hybrid architecture designed to maintain financial invariants on-chain while keeping user metadata responsive off-chain.
-
-| Layer | Component | Technology | Responsibility |
-|---|---|---|---|
-| **Smart Contract** | `contracts/trustpay-escrow` | Rust, `soroban-sdk` | Custody of escrowed funds, milestone state transitions, dispute enforcement, yield distribution |
-| **Frontend UI** | `frontend` | Next.js 14, TypeScript, Tailwind CSS | Wallet connectivity (`@stellar/freighter-api`), role-based dashboards, project workspace |
-| **Backend API** | `backend` | Node.js, Express, TypeScript, Zod | Proposal validation, file uploads, auto-release cron jobs, Supabase sync |
-| **Database** | `supabase` | Supabase (PostgreSQL) | Off-chain metadata, persistent proposals, attachments, activity notifications |
-
-### Single Source of Truth Matrix
-
-| Operation | On-Chain (Soroban) | Off-Chain (Supabase / Express) |
-|---|---|---|
-| Fund Deposit & Custody | **Authoritative (Smart Contract)** | Read-only cache |
-| Milestone Status | **Authoritative (Smart Contract)** | Synced state |
-| Project Description & Files | N/A | **Authoritative (Supabase Storage)** |
-| Proposals & Applications | N/A | **Authoritative (Postgres DB)** |
-| Payout Execution | **Authoritative (Token Transfer)** | Notification log |
+### Next.js 16 Frontend (`frontend/`)
+- **Multi-Wallet & Passkey Support**: **Varial (formerly Freighter)**, xBull, Lobstr, Hana, Albedo, plus WebAuthn Passkey smart-account adapter.
+- **Strict 7-Decimal BigInt Stroop Math (`#501`)**: Zero IEEE-754 floating-point drift across project budgets, milestone splits, and bulk payouts.
+- **Executive Responsive UI & WCAG 2.1 AA Compliance**: Unified `max-w-7xl` Client, Freelancer, and Arbiter workspaces, portaled accessible modals (`NotificationCenter`, `NotificationScheduleModal`, `SorobanResourceInspectorModal`, `DaoProposalGeneratorModal`), Escrow Analytics, and Transaction Ledger.
 
 ---
 
-## Project Structure
+## How to Run
+
+### Prerequisites
+- **Node.js 22+**
+- **Rust + `wasm32v1-none`** *(optional — only needed to recompile the Soroban contract)*
+- **Varial (Freighter)** wallet browser extension for live Testnet signing
+
+### 1. Clone & Configure Environment Variables (No Secrets Needed to Boot)
+
+```bash
+git clone https://github.com/trustpay-escrow/trustpay-escrow.git
+cd trustpay-escrow
+
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+```
+
+Both templates are pre-configured with our live Stellar Testnet contract ID (`CBXZUITX6YQHHUD3YX7I7KP2L5M4GOOOGTMEYLCIKK2MUEMVCQOPXBLA`) and contain **no secrets**.
+
+| Variable | Location | Purpose |
+| --- | --- | --- |
+| `PORT` | `backend/.env` | Express API port (default `3001`) |
+| `ESCROW_CONTRACT_ID` | `backend/.env` | Deployed Soroban Escrow Contract ID on Testnet |
+| `SOROBAN_RPC_URL` | `backend/.env` | Soroban RPC endpoint (`https://soroban-testnet.stellar.org`) |
+| `CORS_ORIGINS` | `backend/.env` | Allowed frontend origins (`http://localhost:3000,https://localhost:3000`) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | `backend/.env` | Optional Supabase project for off-chain persistence |
+| `DATABASE_URL`, `DIRECT_URL` | `backend/.env` | Optional Prisma PostgreSQL pooler URLs |
+| `REDIS_URL`, `TELEGRAM_BOT_TOKEN` | `backend/.env` | Optional Redis cache/SSE backplane and Telegram reminder bot |
+| `NEXT_PUBLIC_API_URL` | `frontend/.env.local` | Backend base URL (`http://localhost:3001`) |
+| `NEXT_PUBLIC_ESCROW_CONTRACT_ID` | `frontend/.env.local` | Live Soroban Escrow Contract ID |
+
+### 2. Install Dependencies
+
+```bash
+npm run setup
+```
+
+### 3. Start the Full Demo (One Command)
+
+```bash
+npm run demo
+```
+
+This starts both services concurrently:
+- **Web App & Dashboards:** [http://localhost:3000](http://localhost:3000) ([/projects](http://localhost:3000/projects), [/analytics](http://localhost:3000/analytics), [/transactions](http://localhost:3000/transactions), [/arbiter](http://localhost:3000/arbiter))
+- **Express API:** [http://localhost:3001/health](http://localhost:3001/health)
+- **OpenAPI 3.1 Interactive Docs:** [http://localhost:3001/api/docs](http://localhost:3001/api/docs)
+
+> **Using Varial (Freighter) on `localhost`:** Varial blocks non-HTTPS sites by default. Either allow non-SSL domains in Varial (**Settings → Security → Advanced settings**) or start the frontend with HTTPS (`npx --prefix frontend next dev --experimental-https` and open `https://localhost:3000`, which is pre-allowed in backend CORS).
+
+### 4. Run Tests & Verify Smart Contract Build
+
+```bash
+# Run all automated backend (43 suites / 381 tests) + frontend (114 suites / 983 tests) suites
+npm test
+
+# Typecheck & build backend + frontend production bundles
+npm run build
+
+# Build Soroban release WASM, optimize, and verify ABI signatures
+npm run build:wasm
+npx --yes wasm-opt -Oz target/wasm32v1-none/release/trustpay_escrow.wasm -o target/wasm32v1-none/release/trustpay_escrow.optimized.wasm
+node frontend/check-escrow-wasm.mts target/wasm32v1-none/release/trustpay_escrow.optimized.wasm
+
+# Run Rust contract unit, sequential, and proptest invariant tests
+cargo test --locked
+```
+
+---
+
+## Honest Status: What's Live vs. Preview
+
+In accordance with Stellar Hacks: Full Orbit guidelines, here is an exact breakdown of what runs live on-chain versus what uses graceful fallbacks or UI previews:
+
+| Feature | Status | Details |
+| --- | --- | --- |
+| **Soroban Escrow Contract** | **Live on Stellar Testnet** | Deployed at `CBXZUITX...PXBLA` with verified on-chain `initialize`, `create_project`, `submit_milestone`, and `approve_milestone` transactions. |
+| **Collaborative Splits, Batch Approvals, Claimable Vault, Arbiter Staking, Multisig Disputes, Timelocks** | **Live in Contract & Tests** | Compiled into the deployed `wasm32v1-none` binary and covered by Rust unit, sequential, and `proptest` invariant suites. |
+| **SEP-0010 Web Auth, Express API, Prisma/Supabase Sync, OpenAPI 3.1, SSE Notifications** | **Live (43 suites / 381 tests)** | Requires active Supabase/Postgres credentials in `backend/.env` for persistent DB writes; `/api/auth/challenge`, `/health`, `/api/docs`, and `/api/blend/pools` work without a DB. |
+| **Blend Protocol Yield APY Oracle** | **Live with Fallback** | Queries Soroban RPC when `BLEND_POOL_CONTRACT_ID` is configured; gracefully returns clearly-labelled fallback reserve estimates when omitted. |
+| **Liquidity Depth Optimizer** | **Live with Fallback** | Reads live AMM pool reserves when `NEXT_PUBLIC_*_POOL_ADDRESS` env vars are set; renders clearly-labelled illustrative depth otherwise. |
+| **Milestone Deadline Reminders (In-App / Push / Telegram)** | **Live (Backend Worker + UI)** | Persists user preferences via `PUT /api/users/me/notification-preferences`, dispatches In-App + Browser Push + Telegram webhooks; requires `TELEGRAM_BOT_TOKEN` for live Telegram delivery. |
+| **Arbiter Chamber Initial List & ZK Attestation Badge** | **Preview / Illustrative** | `ArbiterDashboard` seeds illustrative sample disputes for immediate demo exploration; the `ZkAttestationBadge` UI previews credential metadata and does not yet verify Noir/RISC Zero proofs on-chain. |
+
+---
+
+## Architecture & Project Structure
 
 ```
 trustpay-escrow/
-├── Cargo.toml                      # Workspace manifest
-├── contracts/                      # Soroban Smart Contracts
-│   └── trustpay-escrow/
-│       ├── src/
-│       │   ├── lib.rs              # Main Soroban contract logic & yield integration
-│       │   └── test.rs             # Rust unit & integration tests
-│       ├── Cargo.toml
-│       └── Makefile
-├── frontend/                       # Next.js Web Client
-│   ├── src/
-│   │   ├── app/                    # Next.js App Router (Dashboard, Projects, Workspace)
-│   │   ├── components/             # Role dashboards, lightboxes, modals
-│   │   ├── hooks/                  # Custom React hooks for Stellar & contract calls
-│   │   ├── lib/                    # Stellar SDK bindings & API client
-│   │   └── store/                  # Zustand wallet & role persistence store
-│   ├── package.json
-│   └── tsconfig.json
-├── backend/                        # Express API & Cron Service
-│   ├── src/
-│   │   ├── controllers/            # User, project, proposal, and milestone controllers
-│   │   ├── routes/                 # REST endpoints
-│   │   ├── services/               # Supabase & cron services
-│   │   └── server.ts               # Express entry point
-│   ├── package.json
-│   └── tsconfig.json
-└── supabase/                       # Database Schema & Migrations
-    └── migrations/
-        ├── 0000_initial_schema.sql
-        ├── 0002_multi_role_capabilities.sql
-        ├── 0003_project_files.sql
-        ├── 0004_proposals_table.sql
-        ├── 0005_notifications_table.sql
-        ├── 0006_auto_release_timelock.sql
-        ├── 0007_timelock_reminders.sql
-        ├── 0008_multi_token_support.sql
-        └── 0009_yield_feature.sql
+├── package.json                    # Root one-command setup, demo, test, WASM & Testnet deploy scripts
+├── AGENTS.md                       # Quick verification & runbook for judges and agents
+├── scripts/
+│   ├── dev-demo.mjs                # One-command cross-platform backend + frontend launcher
+│   └── deploy-testnet.mjs          # Reproducible Stellar Testnet WASM deploy & lifecycle verifier
+├── contracts/trustpay-escrow/      # Soroban Rust smart contract (lib.rs, test.rs, invariant_tests.rs, sequential_test.rs)
+├── backend/                        # Express 5 + TypeScript + Prisma 7 API, RPC indexer, SSE & workers
+├── frontend/                       # Next.js 16 + React 19 + Tailwind CSS client & WCAG 2.1 AA modals
+└── supabase/migrations/            # PostgreSQL schema migrations
 ```
-
----
-
-## Smart Contract Function Matrix
-
-The Soroban contract (`contracts/trustpay-escrow/src/lib.rs`) exposes the following methods:
-
-| Method | Access | Description |
-|---|---|---|
-| `create_project` | Client | Locks project total in escrow, creates milestones, and calculates yield reserves if enabled. |
-| `get_project` | Public | Returns complete `Project` struct including milestone states and accrued yield. |
-| `submit_milestone` | Freelancer | Updates milestone state from `Pending` to `Submitted`. |
-| `approve_milestone` | Client | Marks milestone `Approved`, transfers milestone funds to freelancer, and triggers final yield payout if all milestones complete. |
-| `raise_dispute` | Client / Freelancer | Freezes active project funds and transitions project state to `Disputed`. |
-| `resolve_dispute` | Arbiter | Distributes locked funds according to arbiter split parameters and closes the project. |
-| `accrue_yield` | System / Admin | Updates internal yield balance tracking for active yield-enabled projects. |
-
----
-
-## Database Migrations Summary
-
-The Supabase database tracks off-chain metadata across structured migrations, including:
-
-- `0000_initial_schema.sql`: Primary `users`, `projects`, and `milestones` tables.
-- `0002_multi_role_capabilities.sql`: Adds `is_client` and `is_freelancer` flags to support unified identity logins.
-- `0003_project_files.sql`: Stores uploaded attachment metadata and storage paths.
-- `0004_proposals_table.sql`: Manages freelancer applications and proposal acceptance states.
-- `0005_notifications_table.sql`: Stores activity events for user notifications.
-- `0006_auto_release_timelock.sql`: Supports automated milestone release countdowns.
-- `0007_timelock_reminders.sql`: Tracks automated reminder dispatch state.
-- `0008_multi_token_support.sql`: Enables multi-token asset selection for escrow settlement.
-- `0009_yield_feature.sql`: Persists yield settings and accrued interest metrics.
-- `0013_indexer_disputes_reviews.sql`: Adds the indexer cursor, dispute evidence and reviews, and allows `cancelled` projects and `in_revision` milestones.
-
----
-
-## Getting Started
-
-### ⚡ 1-Command Reviewer Verification
-
-Reviewers can verify backend health, multi-token contract configurations, and mathematical invariants with a single command:
-
-```bash
-npx tsx scripts/seed-and-verify.ts
-```
-
----
-
-### Prerequisites
-
-- [Rust](https://www.rust-lang.org/) with target `wasm32v1-none`
-- [Stellar CLI](https://developers.stellar.org/docs/build/smart-contracts/getting-started/setup)
-- [Node.js](https://nodejs.org/) (v18+ recommended)
-- [Freighter Wallet Extension](https://www.freighter.app/)
-
-### 1. Smart Contract Build & Deployment
-
-```bash
-# Navigate to the contract directory
-cd contracts/trustpay-escrow
-
-# Run unit tests
-cargo test
-
-# Build WASM binary
-stellar contract build
-
-# Deploy contract to Stellar Testnet
-stellar contract deploy \
-  --wasm target/wasm32v1-none/release/trustpay_escrow.wasm \
-  --source <your-funded-identity> \
-  --network testnet
-```
-
-### 2. Backend API Setup
-
-```bash
-cd backend
-
-# Install dependencies & generate Prisma client
-npm install
-npm run prisma:generate
-
-# Configure environment variables
-cp .env.example .env
-# Edit .env with your Supabase credentials & contract ID
-
-# Start Express development server
-npm run dev
-```
-
-### 3. Frontend Web Client Setup
-
-```bash
-cd frontend
-
-# Install dependencies
-npm install
-
-# Start Next.js development server
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser with the Freighter extension installed.
-
-The liquidity optimizer reads live pool reserves when `NEXT_PUBLIC_<BASE>_<QUOTE>_POOL_ADDRESS` is configured (see `.env.example`); otherwise it renders clearly-labelled illustrative depth. The AMM maths and optimizer UI are covered by `npm test`.
-
----
-
-## Roadmap
-
-- [x] Soroban smart contract milestone logic on Stellar Testnet
-- [x] Supabase database migrations & Express REST API
-- [x] Next.js frontend with Freighter wallet integration & single-identity role switching
-- [x] Freelancer proposal submissions & client acceptance flow
-- [x] Yield optimization parameter tracking (Blend protocol integration)
-- [ ] On-chain ledger timestamp auto-release enforcement
-- [ ] Contract security audit & mainnet deployment
-
----
-
-## 🤝 Contributing & Branching Model
-
-We actively welcome community contributions to advance TrustPay Escrow!
-
-### 🌿 The `contributions` Branch
-
-All community contributions, feature proposals, bug fixes, and documentation improvements are actively developed and submitted against the **`contributions`** branch.
-
-```
-main (Production releases & protected stable deployment)
- ▲
- │ (Maintainer release merges)
-contributions (Active integration & target for all contributor PRs)
- ▲
- ├── feat/your-feature-name
- ├── fix/bugfix-description
- └── docs/documentation-update
-```
-
-### Quick Contribution Guide
-
-1. **Clone & switch to `contributions`:**
-   ```bash
-   git clone https://github.com/trustpay-escrow/trustpay-escrow.git
-   cd trustpay-escrow
-   git checkout contributions
-   git pull origin contributions
-   ```
-
-2. **Branch off `contributions`:**
-   ```bash
-   git checkout -b feat/your-feature-name
-   ```
-
-3. **Verify tests & quality checks:**
-   ```bash
-   # Backend
-   cd backend && npm run typecheck && npm test && cd ..
-
-   # Frontend
-   cd frontend && npm run typecheck && npm test && cd ..
-
-   # Smart Contracts
-   cd contracts/trustpay-escrow && cargo test && cd ../..
-   ```
-
-4. **Submit a Pull Request targeting `contributions`:**
-   When submitting your PR on GitHub, ensure the **Base branch** is set to **`contributions`** (not `main`).
-
-For detailed contribution conventions, PR templates, and coding standards, refer to [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
 ## License
 
-This project is open source and available under the [MIT License](LICENSE).
+MIT — see [LICENSE](LICENSE).

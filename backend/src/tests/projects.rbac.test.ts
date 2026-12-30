@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { StrKey } from '@stellar/stellar-sdk';
 import request from 'supertest';
 import { fakeSupabase } from './helpers/fakeSupabase.js';
 import { ARBITER, CLIENT, FREELANCER, OUTSIDER, USERS, bearer } from './helpers/actors.js';
+
+const CONTRACT_ESCROW = StrKey.encodeContract(Buffer.alloc(32, 0x44));
+const CONTRACT_OTHER = StrKey.encodeContract(Buffer.alloc(32, 0x55));
+const CONTRACT_FORGED = StrKey.encodeContract(Buffer.alloc(32, 0x66));
 
 vi.mock('../config/supabase.js', async () => {
   const { fakeSupabase } = await import('./helpers/fakeSupabase.js');
@@ -77,7 +82,7 @@ describe('PATCH /api/projects/:id — participant RBAC (#341)', () => {
   it.each([
     ['freelancer_address', { freelancer_address: OUTSIDER }],
     ['arbiter_address', { arbiter_address: ARBITER }],
-    ['contract_id', { contract_id: 'CFORGED' }],
+    ['contract_id', { contract_id: CONTRACT_FORGED }],
     ['project_id_onchain', { project_id_onchain: 42 }],
   ])('restricts %s binding to the client (freelancer gets 403)', async (_field, body) => {
     seed({ freelancer_id: 'user-freelancer', status: 'open' });
@@ -90,7 +95,7 @@ describe('PATCH /api/projects/:id — participant RBAC (#341)', () => {
       status: 'in_progress',
       freelancer_address: FREELANCER,
       arbiter_address: ARBITER,
-      contract_id: 'CESCROW',
+      contract_id: CONTRACT_ESCROW,
       project_id_onchain: 7,
     });
 
@@ -99,7 +104,7 @@ describe('PATCH /api/projects/:id — participant RBAC (#341)', () => {
       status: 'in_progress',
       freelancer_id: 'user-freelancer',
       arbiter_id: 'user-arbiter',
-      contract_id: 'CESCROW',
+      contract_id: CONTRACT_ESCROW,
       project_id_onchain: 7,
     });
   });
@@ -111,7 +116,7 @@ describe('PATCH /api/projects/:id — participant RBAC (#341)', () => {
 });
 
 describe('PATCH /api/projects/:id — write-once on-chain bindings (#341)', () => {
-  const bound = { status: 'in_progress', freelancer_id: 'user-freelancer', contract_id: 'CESCROW', project_id_onchain: 7 };
+  const bound = { status: 'in_progress', freelancer_id: 'user-freelancer', contract_id: CONTRACT_ESCROW, project_id_onchain: 7 };
 
   it('prevents overwriting project_id_onchain once bound (409)', async () => {
     seed(bound);
@@ -122,9 +127,9 @@ describe('PATCH /api/projects/:id — write-once on-chain bindings (#341)', () =
 
   it('prevents overwriting contract_id once bound (409)', async () => {
     seed(bound);
-    const res = await patch(CLIENT, { contract_id: 'COTHER' });
+    const res = await patch(CLIENT, { contract_id: CONTRACT_OTHER });
     expect(res.status).toBe(409);
-    expect(project().contract_id).toBe('CESCROW');
+    expect(project().contract_id).toBe(CONTRACT_ESCROW);
   });
 
   it('prevents reassigning the freelancer after escrow starts (409)', async () => {
@@ -140,11 +145,11 @@ describe('PATCH /api/projects/:id — write-once on-chain bindings (#341)', () =
     const res = await patch(CLIENT, {
       status: 'in_progress',
       freelancer_address: FREELANCER,
-      contract_id: 'CESCROW',
+      contract_id: CONTRACT_ESCROW,
       project_id_onchain: '7',
     });
     expect(res.status).toBe(200);
-    expect(project()).toMatchObject({ contract_id: 'CESCROW', project_id_onchain: 7, freelancer_id: 'user-freelancer' });
+    expect(project()).toMatchObject({ contract_id: CONTRACT_ESCROW, project_id_onchain: 7, freelancer_id: 'user-freelancer' });
   });
 
   it('refuses to bind on-chain metadata on a terminal project', async () => {

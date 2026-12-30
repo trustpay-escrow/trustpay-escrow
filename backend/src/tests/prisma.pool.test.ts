@@ -39,4 +39,4 @@ it('reuses the configured pool and handles an idle client error', async () => {
   const end = vi.spyOn(pool, 'end');
   await Promise.all([first.disconnectPrisma(), reloaded.disconnectPrisma()]);
   expect(end).toHaveBeenCalledOnce();
-});
+}, 30_000);

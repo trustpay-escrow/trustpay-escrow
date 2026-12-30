@@ -558,254 +558,292 @@ export function FreelancerDashboard() {
   };
 
   return (
-    <div className="w-full min-h-screen bg-[#121212] text-[#f4f4f5] font-sans p-3 sm:p-6 md:p-10 transition-colors duration-200">
-      <div className="max-w-4xl mx-auto space-y-5 sm:space-y-6">
-        
-        {/* Navigation Bar / Mode Selector */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-[#27272a]">
-          <div className="flex items-center space-x-2 text-xs sm:text-base font-medium text-[#a1a1aa]">
-            <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#1e1b4b] text-[#818cf8]">
-              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div className="w-full min-h-screen bg-[#0b0b0e] text-[#f4f4f5] font-sans px-4 sm:px-6 lg:px-8 py-6 sm:py-8 transition-colors duration-200">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Role Sub-Header & Responsive Tab Bar */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-white/[0.08]">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/25 text-indigo-400 shrink-0">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
               </svg>
             </span>
-            <span className="text-[#818cf8] font-bold">Freelancer</span>
-            <span>—</span>
-            <span className="text-white capitalize">
-              {activeTab === 'explore' && 'explore projects'}
-              {activeTab === 'proposals' && 'my proposals'}
-              {activeTab === 'jobs' && 'active jobs'}
-            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#a1a1aa]">
+                <span className="text-indigo-400 font-bold uppercase tracking-wider">Freelancer Workspace</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#e4e4e7] capitalize">
+                  {activeTab === 'explore' && 'explore projects'}
+                  {activeTab === 'proposals' && 'my proposals'}
+                  {activeTab === 'jobs' && 'active jobs'}
+                </span>
+              </div>
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white truncate">
+                {activeTab === 'explore' && 'Open Escrow Marketplace'}
+                {activeTab === 'proposals' && 'Proposals & Active Deliveries'}
+                {activeTab === 'jobs' && 'Active Jobs'}
+              </h1>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-          <CurrencyConverterWidget portfolioItems={projects.map((p) => ({ amount: p.budget || 0, token: p.token || 'USDC' }))} />
-          <button
-            onClick={() => setShowTaxExport(true)}
-            className="px-3 py-2 rounded-xl text-xs font-semibold bg-[#18181b] border border-[#27272a] text-[#e4e4e7] hover:bg-[#27272a] transition-all"
-            title="Export annual crypto income summary (CSV / PDF)"
-          >
-            🧾 Tax Export
-          </button>
-          <div className="flex items-center space-x-1 bg-[#18181b] p-1 rounded-xl border border-[#27272a]">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
-              onClick={() => setActiveTab('explore')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                activeTab === 'explore'
-                  ? 'bg-[#27272a] text-white shadow-sm'
-                  : 'text-[#a1a1aa] hover:text-white hover:bg-[#27272a]/50'
-              }`}
+              onClick={() => setShowTaxExport(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.04] border border-white/[0.08] text-[#e4e4e7] hover:bg-white/[0.09] transition-all cursor-pointer"
+              title="Export annual crypto income summary (CSV / PDF)"
             >
-              Explore Projects
+              <span>🧾 Tax Export</span>
             </button>
-            <button
-              onClick={() => setActiveTab('proposals')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                activeTab === 'proposals'
-                  ? 'bg-[#27272a] text-white shadow-sm'
-                  : 'text-[#a1a1aa] hover:text-white hover:bg-[#27272a]/50'
-              }`}
-            >
-              My Proposals (<NumberRoll value={proposals.length} />)
-            </button>
-          </div>
+            <div className="flex items-center gap-1 bg-[#141418] p-1 rounded-xl border border-white/[0.08]">
+              <button
+                onClick={() => setActiveTab('explore')}
+                className={`whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === 'explore'
+                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30'
+                    : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
+                }`}
+              >
+                Explore Projects
+              </button>
+              <button
+                onClick={() => setActiveTab('proposals')}
+                className={`whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === 'proposals'
+                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30'
+                    : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
+                }`}
+              >
+                My Proposals (<NumberRoll value={proposals.length} />)
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* VIEW 1: EXPLORE PROJECTS */}
+        {/* VIEW 1: EXPLORE PROJECTS — KPI Strip + 12-Col Responsive Workspace */}
         {activeTab === 'explore' && (
-          <div ref={listRef} className="scroll-mt-6 bg-[#18181b] border border-[#27272a] rounded-2xl p-4 sm:p-6 md:p-8 shadow-2xl space-y-5 sm:space-y-6">
-            
-            {/* Dashboard Statistic Cards with Smooth NumberRoll Counter */}
+          <div className="space-y-6">
+            {/* Top KPI Summary Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="bg-[#121214] border border-[#27272a] rounded-xl p-4">
-                <div className="text-xs text-[#a1a1aa] font-medium">Total Volume</div>
-                <div className="text-xl sm:text-2xl font-black text-white mt-1">
-                  <NumberRoll
-                    value={projects.reduce((sum, p) => sum + (Number(p.budget) || 0), 0)}
-                    prefix="$"
-                    decimals={0}
+              <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-white/[0.14] transition-colors">
+                <div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">Total Volume</div>
+                  <div className="text-2xl sm:text-3xl font-black text-white mt-1 tracking-tight">
+                    <NumberRoll
+                      value={projects.reduce((sum, p) => sum + (Number(p.budget) || 0), 0)}
+                      prefix="$"
+                      decimals={0}
+                    />
+                  </div>
+                </div>
+                <span className="h-10 w-10 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-lg" aria-hidden="true">
+                  💰
+                </span>
+              </div>
+              <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-indigo-500/30 transition-colors">
+                <div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">Active Escrows</div>
+                  <div className="text-2xl sm:text-3xl font-black text-indigo-400 mt-1 tracking-tight">
+                    <NumberRoll value={projects.length} />
+                  </div>
+                </div>
+                <span className="h-10 w-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-lg" aria-hidden="true">
+                  📋
+                </span>
+              </div>
+              <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-emerald-500/30 transition-colors">
+                <div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">Submitted Proposals</div>
+                  <div className="text-2xl sm:text-3xl font-black text-emerald-400 mt-1 tracking-tight">
+                    <NumberRoll value={proposals.length} />
+                  </div>
+                </div>
+                <span className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-lg" aria-hidden="true">
+                  ✉️
+                </span>
+              </div>
+            </div>
+
+            {/* 12-Col Responsive Split: Available Projects + Portfolio FX Rail */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+              <div ref={listRef} className="xl:col-span-8 min-w-0 scroll-mt-24 bg-[#141418] border border-white/[0.08] rounded-2xl p-4 sm:p-6 shadow-2xl space-y-5">
+                {/* Header & Filter Controls */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-white/[0.06]">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-1.5">
+                      <span>Available Projects</span>
+                      <span className="text-xs font-normal text-[#a1a1aa]">(<NumberRoll value={filteredProjects.length} />)</span>
+                    </h2>
+                    <p className="text-xs text-[#a1a1aa] mt-0.5">
+                      Apply for open escrows and submit your milestones.
+                    </p>
+                  </div>
+
+                  {/* Search & Category Filter */}
+                  <ProjectFilterBar
+                    searchQuery={searchQuery}
+                    onSearchChange={setSearchQuery}
+                    selectedCategory={selectedCategory}
+                    onCategoryChange={setSelectedCategory}
                   />
                 </div>
-              </div>
-              <div className="bg-[#121214] border border-[#27272a] rounded-xl p-4">
-                <div className="text-xs text-[#a1a1aa] font-medium">Active Escrows</div>
-                <div className="text-xl sm:text-2xl font-black text-indigo-400 mt-1">
-                  <NumberRoll value={projects.length} />
-                </div>
-              </div>
-              <div className="bg-[#121214] border border-[#27272a] rounded-xl p-4">
-                <div className="text-xs text-[#a1a1aa] font-medium">Submitted Proposals</div>
-                <div className="text-xl sm:text-2xl font-black text-emerald-400 mt-1">
-                  <NumberRoll value={proposals.length} />
-                </div>
-              </div>
-            </div>
 
-            {/* Multi-Currency Portfolio Tracker (#307) */}
-            <CurrencyConverterWidget />
-            {/* Header & Filter Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-              <div>
-                <h2 className="text-lg sm:text-xl md:text-2xl font-bold tracking-tight text-white flex items-center gap-1.5">
-                  <span>Available Projects</span>
-                  <span className="text-xs font-normal text-[#a1a1aa]">(<NumberRoll value={filteredProjects.length} />)</span>
-                </h2>
-                <p className="text-[11px] sm:text-xs md:text-sm text-[#a1a1aa] mt-0.5">
-                  Apply for open escrows and submit your milestones.
-                </p>
-              </div>
-
-              {/* Search & Category Filter */}
-              <ProjectFilterBar
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                selectedCategory={selectedCategory}
-                onCategoryChange={setSelectedCategory}
-              />
-            </div>
-
-            {/* Project List */}
-            {loading ? (
-              <ProjectCardSkeletonList count={3} variant="freelancer" />
-            ) : filteredProjects.length === 0 ? (
-              <div className="text-center py-12 bg-[#1c1c20]/50 border border-[#27272a] rounded-xl">
-                <p className="text-[#a1a1aa] text-sm">No open projects found matching criteria.</p>
-              </div>
-            ) : (
-              <div className="space-y-3.5 sm:space-y-4">
-                {filteredProjects.map((proj) => (
-                  <div
-                    key={proj.id}
-                    onClick={() => setViewingProjectDetails(proj)}
-                    className="group bg-[#1c1c20]/90 border border-[#27272a] hover:border-indigo-500/50 hover:bg-[#1e1e24] rounded-2xl p-4 sm:p-5 md:p-6 space-y-3.5 transition-all duration-200 cursor-pointer shadow-lg hover:shadow-indigo-500/5 relative"
-                  >
-                    {/* Header Row */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                          <span className="text-[9px] sm:text-[10px] font-bold px-2 py-0.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-md uppercase tracking-wider">
-                            {proj.category}
-                          </span>
-                          {proj.deadline && (
-                            <span className="text-[10px] sm:text-xs text-[#71717a]">
-                              Deadline: {new Date(proj.deadline).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                            </span>
-                          )}
-                          <span className="text-[10px] text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity font-medium hidden sm:inline-block">
-                            • Click to view details
-                          </span>
-                        </div>
-                        <h3 className="text-sm sm:text-base md:text-lg font-bold text-white group-hover:text-indigo-300 transition-colors leading-snug">
-                          {proj.title}
-                        </h3>
-                      </div>
-
-                      {/* Right Action Block */}
-                      <div className="flex items-center justify-between sm:justify-end gap-2.5 pt-1 sm:pt-0" onClick={(e) => e.stopPropagation()}>
-                        <span className="text-xs sm:text-sm md:text-base font-extrabold text-[#22c55e] bg-[#052e16]/60 px-2.5 py-1 rounded-xl border border-[#14532d]/80">
-                          {proj.budget} {proj.token || 'USDC'}
-                        </span>
-                        {renderProjectActionBadge(proj, false)}
-                        <ProjectActionsDropdown
-                          project={proj}
-                          onView={() => setViewingProjectDetails(proj)}
-                          onDispute={() => setDisputeTarget(proj)}
-                          disputeDisabledReason={getDisputeBlockReason(proj)}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Short Description */}
-                    <p className="text-xs sm:text-sm text-[#a1a1aa] line-clamp-2 leading-relaxed">
-                      {proj.description}
-                    </p>
-
-                    {/* Milestones list preview */}
-                    {proj.milestones && proj.milestones.length > 0 && (
-                      <div className="pt-3 border-t border-[#27272a]/60 flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-semibold text-[#71717a]">Milestones ({proj.milestones.length}):</span>
-                        {proj.milestones.map((m, idx) => (
-                          <span
-                            key={m.id || idx}
-                            className="text-[11px] bg-[#232326] text-[#e4e4e7] px-2.5 py-0.5 rounded-md border border-[#333338]"
-                          >
-                            {idx + 1}. {m.title} ({m.amount} {proj.token || 'USDC'})
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Files & Image Attachments */}
-                    {((proj.attachments && proj.attachments.length > 0) || (proj.files && proj.files.length > 0)) && (
-                      <div className="pt-3 border-t border-[#27272a]/60 space-y-2">
-                        <span className="text-[11px] font-semibold text-[#71717a] block">Project Files & Attachments:</span>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {(proj.files || proj.attachments || []).map((file: any, fIdx: number) => {
-                            const fileUrl = typeof file === 'string' ? file : (file.file_url || file.file_name);
-                            const fileName = typeof file === 'string' ? file : (file.file_name || 'File Attachment');
-                            const isImage = typeof fileUrl === 'string' && (fileUrl.match(/\.(jpg|jpeg|png|gif|webp|svg)$/i) || fileUrl.startsWith('data:image'));
-
-                            if (isImage) {
-                              return (
-                                <div
-                                  key={fIdx}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setLightboxImage({ url: fileUrl, name: fileName });
-                                  }}
-                                  className="relative group/img cursor-pointer overflow-hidden rounded-xl border border-[#333338] hover:border-indigo-500 transition-all shadow-md"
-                                >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={fileUrl}
-                                    alt={fileName}
-                                    className="w-14 h-14 object-cover transform group-hover/img:scale-110 transition-transform duration-200"
-                                  />
-                                  <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/img:opacity-100 flex items-center justify-center text-white text-[10px] font-bold transition-opacity">
-                                    🔍 Zoom
-                                  </div>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <a
-                                key={fIdx}
-                                href={fileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#232326] hover:bg-[#27272a] text-[#e4e4e7] text-xs rounded-xl border border-[#333338] transition-colors"
-                              >
-                                <span>📄</span>
-                                <span className="truncate max-w-[140px]">{fileName}</span>
-                              </a>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                {/* Project List */}
+                {loading ? (
+                  <ProjectCardSkeletonList count={3} variant="freelancer" />
+                ) : filteredProjects.length === 0 ? (
+                  <div className="text-center py-12 bg-[#1a1a20]/50 border border-white/[0.07] rounded-xl">
+                    <p className="text-[#a1a1aa] text-sm">No open projects found matching criteria.</p>
                   </div>
-                ))}
+                ) : (
+                  <div className="space-y-4">
+                    {filteredProjects.map((proj) => (
+                      <div
+                        key={proj.id}
+                        onClick={() => setViewingProjectDetails(proj)}
+                        className="group bg-[#19191f] border border-white/[0.08] hover:border-indigo-500/45 hover:bg-[#1e1e26] rounded-2xl p-4 sm:p-5 space-y-3.5 transition-all duration-200 cursor-pointer shadow-lg hover:shadow-indigo-500/5 relative"
+                      >
+                        {/* Header Row */}
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div className="space-y-1.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[10px] font-bold px-2.5 py-0.5 bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 rounded-md uppercase tracking-wider">
+                                {proj.category}
+                              </span>
+                              {proj.deadline && (
+                                <span className="text-xs text-[#71717a]">
+                                  Deadline: {new Date(proj.deadline).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity font-medium hidden sm:inline-block">
+                                • Click to view details
+                              </span>
+                            </div>
+                            <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-indigo-300 transition-colors leading-snug">
+                              {proj.title}
+                            </h3>
+                          </div>
+
+                          {/* Right Action Block */}
+                          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <span className="text-xs sm:text-sm font-extrabold text-[#22c55e] bg-[#052e16]/70 px-3 py-1.5 rounded-xl border border-[#14532d]/80 whitespace-nowrap">
+                              {proj.budget} {proj.token || 'USDC'}
+                            </span>
+                            {renderProjectActionBadge(proj, false)}
+                            <ProjectActionsDropdown
+                              project={proj}
+                              onView={() => setViewingProjectDetails(proj)}
+                              onDispute={() => setDisputeTarget(proj)}
+                              disputeDisabledReason={getDisputeBlockReason(proj)}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Short Description */}
+                        <p className="text-xs sm:text-sm text-[#a1a1aa] line-clamp-2 leading-relaxed">
+                          {proj.description}
+                        </p>
+
+                        {/* Milestones list preview */}
+                        {proj.milestones && proj.milestones.length > 0 && (
+                          <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-semibold text-[#71717a]">Milestones ({proj.milestones.length}):</span>
+                            {proj.milestones.map((m, idx) => (
+                              <span
+                                key={m.id || idx}
+                                className="text-[11px] bg-[#232326] text-[#e4e4e7] px-2.5 py-0.5 rounded-lg border border-white/[0.08]"
+                              >
+                                {idx + 1}. {m.title} ({m.amount} {proj.token || 'USDC'})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Files & Image Attachments */}
+                        {((proj.attachments && proj.attachments.length > 0) || (proj.files && proj.files.length > 0)) && (
+                          <div className="pt-3 border-t border-white/[0.06] space-y-2">
+                            <span className="text-[11px] font-semibold text-[#71717a] block">Project Files &amp; Attachments:</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {(proj.files || proj.attachments || []).map((file: any, fIdx: number) => {
+                                const fileUrl = typeof file === 'string' ? file : (file.file_url || file.file_name);
+                                const fileName = typeof file === 'string' ? file : (file.file_name || 'File Attachment');
+                                const isImage = typeof fileUrl === 'string' && (fileUrl.match(/\.(jpg|jpeg|png|gif|webp|svg)$/i) || fileUrl.startsWith('data:image'));
+
+                                if (isImage) {
+                                  return (
+                                    <div
+                                      key={fIdx}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setLightboxImage({ url: fileUrl, name: fileName });
+                                      }}
+                                      className="relative group/img cursor-pointer overflow-hidden rounded-xl border border-white/[0.1] hover:border-indigo-500 transition-all shadow-md"
+                                    >
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={fileUrl}
+                                        alt={fileName}
+                                        className="w-14 h-14 object-cover transform group-hover/img:scale-110 transition-transform duration-200"
+                                      />
+                                      <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/img:opacity-100 flex items-center justify-center text-white text-[10px] font-bold transition-opacity">
+                                        🔍 Zoom
+                                      </div>
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <a
+                                    key={fIdx}
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-[#232326] hover:bg-[#27272a] text-[#e4e4e7] text-xs rounded-xl border border-white/[0.08] transition-colors"
+                                  >
+                                    <span>📄</span>
+                                    <span className="truncate max-w-[140px]">{fileName}</span>
+                                  </a>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <Pagination
+                  totalItems={totalProjects}
+                  page={currentPage}
+                  pageSize={pageSize}
+                  itemLabel="projects"
+                  disabled={loading}
+                  scrollTarget={listRef}
+                  onPageChange={(page) => void fetchBackendProjects(page)}
+                  onPageSizeChange={(size) => void fetchBackendProjects(1, size)}
+                />
               </div>
-            )}
-            <Pagination
-              totalItems={totalProjects}
-              page={currentPage}
-              pageSize={pageSize}
-              itemLabel="projects"
-              disabled={loading}
-              scrollTarget={listRef}
-              onPageChange={(page) => void fetchBackendProjects(page)}
-              onPageSizeChange={(size) => void fetchBackendProjects(1, size)}
-            />
+
+              {/* Right Rail: Single Clean Multi-Currency Portfolio Converter (#307) */}
+              <aside aria-label="Portfolio currency converter" className="xl:col-span-4 min-w-0 xl:sticky xl:top-20 space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#a1a1aa]">
+                    Portfolio &amp; FX Rates
+                  </h2>
+                  <span className="text-[11px] text-emerald-400 font-medium inline-flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                    Live
+                  </span>
+                </div>
+                <CurrencyConverterWidget portfolioItems={projects.map((p) => ({ amount: p.budget || 0, token: p.token || 'USDC' }))} />
+              </aside>
+            </div>
           </div>
         )}
 
         {/* VIEW 2: MY PROPOSALS */}
         {activeTab === 'proposals' && (
-          <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+          <div className="max-w-5xl mx-auto bg-[#141418] border border-white/[0.08] rounded-2xl p-5 sm:p-8 shadow-2xl space-y-6">
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
               My Submitted Proposals
             </h2>
@@ -874,7 +912,7 @@ export function FreelancerDashboard() {
                       )}
                     </div>
 
-                    <div className="flex items-center space-x-3 self-start sm:self-start">
+                    <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
                       <span className="text-xs text-[#71717a]">{prop.created_at}</span>
                       {prop.status === 'pending' && (
                         <span className="px-3 py-1 bg-[#451a03] text-[#f97316] border border-[#78350f] text-xs font-semibold rounded-full">
@@ -882,7 +920,7 @@ export function FreelancerDashboard() {
                         </span>
                       )}
                       {(prop.status === 'granted' || prop.status === 'accepted') && (
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => {

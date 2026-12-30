@@ -349,13 +349,15 @@ export function toSafeExternalUrl(
 
   // Normalize IPFS gateway URLs
   if (lowercased.startsWith('ipfs://')) {
-    // Extract CID from ipfs://Qm... or ipfs://bafyrei...
-    const match = /^ipfs:\/\/([a-zA-Z0-9]+)(\/.+)?$/i.exec(trimmed);
+    // Extract CID from ipfs://Qm... or ipfs://bafyrei... (preserving any sub-path)
+    const match = /^ipfs:\/\/([a-zA-Z0-9._-]+)(\/[^\s]*)?$/i.exec(trimmed);
     if (match) {
       const cid = match[1];
       const path = match[2] || '';
-      // Return normalized HTTPS gateway URL
-      return `https://ipfs.io/ipfs/${cid}${path}`;
+      if (!path.includes('..')) {
+        // Return normalized HTTPS gateway URL
+        return `https://ipfs.io/ipfs/${cid}${path}`;
+      }
     }
     return null;
   }

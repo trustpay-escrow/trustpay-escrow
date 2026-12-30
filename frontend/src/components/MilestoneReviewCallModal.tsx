@@ -46,7 +46,7 @@ function otherRole(role: ReviewCallRole): ReviewCallRole {
 }
 
 function createStatsSnapshot(report: RTCStatsReport): RtcStatsSnapshot {
-  return readRtcStats(report as unknown as { forEach?: (cb: (r: unknown) => void) => void });
+  return readRtcStats(report as unknown as Parameters<typeof readRtcStats>[0]);
 }
 
 export function MilestoneReviewCallModal({

@@ -28,10 +28,10 @@ export const STELLAR_NETWORK_PASSPHRASE =
 export const HORIZON_URL =
   process.env.NEXT_PUBLIC_HORIZON_URL || 'https://horizon-testnet.stellar.org';
 
-// Default Escrow contract address on Stellar Testnet
+// Default Escrow contract address on Stellar Testnet (live verified deployment)
 export const DEFAULT_ESCROW_CONTRACT_ID =
   process.env.NEXT_PUBLIC_ESCROW_CONTRACT_ID ||
-  'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+  'CBXZUITX6YQHHUD3YX7I7KP2L5M4GOOOGTMEYLCIKK2MUEMVCQOPXBLA';
 
 // Default designated Arbiter public key
 export const DEFAULT_ARBITER_ADDRESS =

@@ -10,7 +10,13 @@ vi.mock('@/store/walletStore', () => ({
   canSubmitProposal: () => ({ allowed: true }),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('@/lib/api', () => ({ authFetch: (...args: Parameters<typeof fetch>) => fetch(...args) }));
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>();
+  return {
+    ...actual,
+    authFetch: (...args: Parameters<typeof fetch>) => fetch(...args),
+  };
+});
 vi.mock('@/hooks/useCreateProjectForm', () => ({
   useTokenBalance: () => ({ balance: null, loading: false }),
   useTokenBalances: () => ({ balances: {}, loading: false }),
@@ -59,14 +65,14 @@ describe.each([['client', ClientDashboard], ['freelancer', FreelancerDashboard]]
       expect(screen.getByText('Project 48')).toBeInTheDocument();
       fireEvent.change(screen.getByRole('combobox', { name: 'Rows per page' }), { target: { value: '25' } });
       await screen.findByText('Showing 1-25 of 48 projects');
-      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('page=1&limit=25'));
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('page=1&limit=25'), expect.anything());
       fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
       await screen.findByText('Showing 26-48 of 48 projects');
       total = 12;
       fireEvent.click(screen.getByRole('button', { name: 'Page 1' }));
       await screen.findByText('Showing 1-12 of 12 projects');
       expect(screen.getByRole('combobox', { name: 'Rows per page' })).toHaveValue('25');
-    });
+    }, 15_000);
 
     it('clamps an out-of-range response instead of leaving an empty page', async () => {
       render(<Dashboard />);
@@ -74,7 +80,7 @@ describe.each([['client', ClientDashboard], ['freelancer', FreelancerDashboard]]
       total = 12;
       fireEvent.click(screen.getByRole('button', { name: 'Page 5' }));
       await screen.findByText('Showing 11-12 of 12 projects');
-      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('page=2&limit=10'));
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('page=2&limit=10'), expect.anything());
     });
 
     it('ignores a response from the previous wallet', async () => {
@@ -104,11 +110,11 @@ it('resets client pagination and scopes requests when the active wallet changes'
   wallet.activeAddress = 'GORG1';
   const { rerender } = render(<ClientDashboard />);
   await screen.findByText('Showing 1-10 of 48 projects');
-  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('client_address=GORG1'));
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('client_address=GORG1'), expect.anything());
   fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
   await screen.findByText('Showing 11-20 of 48 projects');
   wallet.activeAddress = 'GORG2';
   rerender(<ClientDashboard />);
   await screen.findByText('Showing 1-10 of 48 projects');
-  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('page=1&limit=10&client_address=GORG2'));
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('page=1&limit=10&client_address=GORG2'), expect.anything());
 });

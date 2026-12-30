@@ -134,9 +134,9 @@ describe('sumAmountsExact', () => {
   });
 
   it('eliminates false budget-mismatch warnings on repeating decimals', () => {
-    // Splitting 100 into thirds: 33.3333333 + 33.3333333 + 33.3333334 = 100
+    // Splitting 100 into thirds: 33.3333333 + 33.3333333 + 33.3333334 = 100 (= 1,000,000,000 stroops)
     const sum = sumAmountsExact(['33.3333333', '33.3333333', '33.3333334']);
-    expect(sum).toBe(100_000_000n);
+    expect(sum).toBe(1_000_000_000n);
     expect(formatStroopsToUnits(sum)).toBe('100');
   });
 
@@ -309,11 +309,11 @@ describe('i128 compatibility', () => {
   });
 
   it('stays within i128 bounds for typical usage', () => {
-    // Typical: millions to billions in tokens
+    // Typical: millions to billions in tokens (10^9 units * 10^7 stroops/unit = 10^16)
     const amount = '1000000000'; // 1 billion
     const stroops = parseUnitsToStroops(amount);
-    expect(stroops).toBe(10_000_000_000_000_000_000n);
-    // Verify it's well below i128 max
+    expect(stroops).toBe(10_000_000_000_000_000n);
+    // Verify it's well below i128 max (and even i64 max)
     expect(stroops < BigInt('9223372036854775807')).toBe(true);
   });
 });
