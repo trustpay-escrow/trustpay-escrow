@@ -9,7 +9,7 @@
 
 **Non-custodial Stellar Soroban milestone escrow, collaborative team splits, DAO treasury compatibility, decentralized arbiter staking, and Blend yield routing for global freelance & B2B settlement.**
 
-[🚀 How to Run](#how-to-run) | [🔗 Live Testnet Proof](#live-stellar-testnet-deployment--on-chain-proof) | [🤖 AGENTS.md](AGENTS.md) | [✅ What's Live vs. Preview](#honest-status-whats-live-vs-preview) | [📜 Contract Calls](docs/CONTRACT_CALLS.md) | [⚙️ Environment Guide](ENVIRONMENT.md)
+[🎥 Watch 2-Min Demo](https://youtu.be/Ljge1WWzxjs?si=YYJ7fqwoj8YTlCrO) | [🚀 How to Run](#how-to-run) | [🔗 Live Testnet Proof](#live-stellar-testnet-deployment--on-chain-proof) | [🤖 AGENTS.md](AGENTS.md) | [✅ What's Live vs. Preview](#honest-status-whats-live-vs-preview) | [📜 Contract Calls](docs/CONTRACT_CALLS.md) | [⚙️ Environment Guide](ENVIRONMENT.md)
 
 ---
 

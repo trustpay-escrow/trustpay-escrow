@@ -32,9 +32,11 @@ import {
 } from '@/components/ProposalCounterOfferModal';
 import type { CounterOffer } from '@/lib/counter-offer';
 import { TaxExportModal } from '@/components/TaxExportModal';
+import { useI18n } from '@/lib/i18n';
 
 export function FreelancerDashboard() {
   const router = useRouter();
+  const { t } = useI18n();
   const { address, activeRole } = useWalletStore();
   const [activeTab, setActiveTab] = usePersistentTab<'explore' | 'proposals' | 'jobs'>({
     key: 'freelancer_active_tab',
@@ -570,18 +572,18 @@ export function FreelancerDashboard() {
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#a1a1aa]">
-                <span className="text-indigo-400 font-bold uppercase tracking-wider">Freelancer Workspace</span>
+                <span className="text-indigo-400 font-bold uppercase tracking-wider">{t('dashboard.freelancerWorkspace')}</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#e4e4e7] capitalize">
-                  {activeTab === 'explore' && 'explore projects'}
-                  {activeTab === 'proposals' && 'my proposals'}
-                  {activeTab === 'jobs' && 'active jobs'}
+                <span className="text-[#e4e4e7]">
+                  {activeTab === 'explore' && t('dashboard.exploreProjects')}
+                  {activeTab === 'proposals' && t('dashboard.myProposals')}
+                  {activeTab === 'jobs' && t('dashboard.activeJobs')}
                 </span>
               </div>
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white truncate">
-                {activeTab === 'explore' && 'Open Escrow Marketplace'}
-                {activeTab === 'proposals' && 'Proposals & Active Deliveries'}
-                {activeTab === 'jobs' && 'Active Jobs'}
+                {activeTab === 'explore' && t('dashboard.openMarketplace')}
+                {activeTab === 'proposals' && t('dashboard.proposalsDeliveries')}
+                {activeTab === 'jobs' && t('dashboard.activeJobs')}
               </h1>
             </div>
           </div>
@@ -592,7 +594,7 @@ export function FreelancerDashboard() {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.04] border border-white/[0.08] text-[#e4e4e7] hover:bg-white/[0.09] transition-all cursor-pointer"
               title="Export annual crypto income summary (CSV / PDF)"
             >
-              <span>🧾 Tax Export</span>
+              <span>🧾 {t('dashboard.taxExport')}</span>
             </button>
             <div className="flex items-center gap-1 bg-[#141418] p-1 rounded-xl border border-white/[0.08]">
               <button
@@ -603,7 +605,7 @@ export function FreelancerDashboard() {
                     : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
-                Explore Projects
+                {t('dashboard.exploreProjects')}
               </button>
               <button
                 onClick={() => setActiveTab('proposals')}
@@ -613,7 +615,7 @@ export function FreelancerDashboard() {
                     : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
-                My Proposals (<NumberRoll value={proposals.length} />)
+                {t('dashboard.myProposals')} (<NumberRoll value={proposals.length} />)
               </button>
             </div>
           </div>
@@ -626,7 +628,7 @@ export function FreelancerDashboard() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-white/[0.14] transition-colors">
                 <div>
-                  <div className="text-xs text-[#a1a1aa] font-medium">Total Volume</div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">{t('dashboard.totalVolume')}</div>
                   <div className="text-2xl sm:text-3xl font-black text-white mt-1 tracking-tight">
                     <NumberRoll
                       value={projects.reduce((sum, p) => sum + (Number(p.budget) || 0), 0)}
@@ -641,7 +643,7 @@ export function FreelancerDashboard() {
               </div>
               <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-indigo-500/30 transition-colors">
                 <div>
-                  <div className="text-xs text-[#a1a1aa] font-medium">Active Escrows</div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">{t('dashboard.activeEscrows')}</div>
                   <div className="text-2xl sm:text-3xl font-black text-indigo-400 mt-1 tracking-tight">
                     <NumberRoll value={projects.length} />
                   </div>
@@ -652,7 +654,7 @@ export function FreelancerDashboard() {
               </div>
               <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-emerald-500/30 transition-colors">
                 <div>
-                  <div className="text-xs text-[#a1a1aa] font-medium">Submitted Proposals</div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">{t('dashboard.submittedProposals')}</div>
                   <div className="text-2xl sm:text-3xl font-black text-emerald-400 mt-1 tracking-tight">
                     <NumberRoll value={proposals.length} />
                   </div>
@@ -670,11 +672,11 @@ export function FreelancerDashboard() {
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-white/[0.06]">
                   <div>
                     <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-1.5">
-                      <span>Available Projects</span>
+                      <span>{t('dashboard.availableProjects')}</span>
                       <span className="text-xs font-normal text-[#a1a1aa]">(<NumberRoll value={filteredProjects.length} />)</span>
                     </h2>
                     <p className="text-xs text-[#a1a1aa] mt-0.5">
-                      Apply for open escrows and submit your milestones.
+                      {t('dashboard.availableProjectsDesc')}
                     </p>
                   </div>
 
@@ -692,7 +694,7 @@ export function FreelancerDashboard() {
                   <ProjectCardSkeletonList count={3} variant="freelancer" />
                 ) : filteredProjects.length === 0 ? (
                   <div className="text-center py-12 bg-[#1a1a20]/50 border border-white/[0.07] rounded-xl">
-                    <p className="text-[#a1a1aa] text-sm">No open projects found matching criteria.</p>
+                    <p className="text-[#a1a1aa] text-sm">{t('dashboard.noOpenProjects')}</p>
                   </div>
                 ) : (
                   <div className="space-y-4">

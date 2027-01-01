@@ -6,12 +6,12 @@ const [wasmPath] = process.argv.slice(2);
 assert(wasmPath, "Pass the release escrow WASM path");
 const wasm = readFileSync(wasmPath);
 
-const module = new WebAssembly.Module(wasm);
-const sections = WebAssembly.Module.customSections(module, "contractspecv0");
+const wasmModule = new WebAssembly.Module(wasm);
+const sections = WebAssembly.Module.customSections(wasmModule, "contractspecv0");
 assert.equal(sections.length, 1, "Expected one contractspecv0 section");
 const spec = new contract.Spec(Buffer.from(sections[0]));
 const exports = new Set(
-  WebAssembly.Module.exports(module).filter(({ kind }) => kind === "function").map(({ name }) => name),
+  WebAssembly.Module.exports(wasmModule).filter(({ kind }) => kind === "function").map(({ name }) => name),
 );
 
 function typeName(type: xdr.ScSpecTypeDef): string {

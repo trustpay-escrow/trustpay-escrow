@@ -16,6 +16,7 @@ import {
   signWithWallet,
 } from "@/lib/wallet-adapters";
 import PasskeyWalletModal from "@/components/PasskeyWalletModal";
+import { useI18n } from "@/lib/i18n";
 
 export function WalletAddressCopy({ address, header = false }: { address: string; header?: boolean }) {
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
@@ -158,6 +159,7 @@ export default function WalletConnect() {
     isConnecting: storeIsConnecting,
     setIsConnecting: setStoreIsConnecting,
   } = useWalletStore();
+  const { t } = useI18n();
 
   useWalletEventListener();
 
@@ -457,7 +459,7 @@ export default function WalletConnect() {
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-xs font-bold text-white uppercase tracking-wider">
-              {walletName || 'Stellar Wallet'} Connected
+              {walletName || 'Stellar Wallet'} {t('wallet.connected')}
             </span>
           </div>
 
@@ -468,12 +470,12 @@ export default function WalletConnect() {
               onClick={copyAddress}
               className="text-xs text-[#a1a1aa] hover:text-white transition-colors px-2 py-1 bg-[#27272a] rounded-md cursor-pointer"
             >
-              {copied ? 'Copied! ✓' : 'Copy'}
+              {copied ? `${t('wallet.copied')} ✓` : t('wallet.copy')}
             </button>
           </div>
 
           <span className="text-xs font-bold px-3 py-1 bg-[#052e16] text-[#22c55e] rounded-full border border-[#14532d]">
-            Multi-Role Active ({activeRole})
+            {t('wallet.multiRoleActive', { role: t(`roles.${activeRole}`) })}
           </span>
 
           <div className="w-full pt-2 flex gap-2">
@@ -482,14 +484,14 @@ export default function WalletConnect() {
               onClick={() => router.push('/projects')}
               className="flex-1 py-2.5 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer"
             >
-              Go to Projects →
+              {t('wallet.goToProjects')} →
             </button>
             <button
               type="button"
               onClick={() => disconnect()}
               className="py-2.5 px-4 bg-[#27272a] hover:bg-[#3f3f46] text-red-400 hover:text-red-300 font-bold text-xs rounded-xl border border-[#3f3f46] transition-all cursor-pointer"
             >
-              Disconnect / Switch
+              {t('wallet.disconnectSwitch')}
             </button>
           </div>
         </div>
@@ -509,18 +511,18 @@ export default function WalletConnect() {
               </div>
               <div>
                 <div className="text-sm font-bold text-white group-hover:text-emerald-400 transition-colors">
-                  Passkey Wallet
+                  {t('wallet.passkeyTitle')}
                 </div>
                 <div className="text-[11px] text-[#a1a1aa] font-medium">
-                  TouchID, FaceID or Windows Hello — no seed phrase
+                  {t('wallet.passkeySubtitle')}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <span className="hidden sm:inline-block text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                New
+                {t('wallet.newBadge')}
               </span>
-              <span className="text-sm font-bold text-emerald-400">Connect →</span>
+              <span className="text-sm font-bold text-emerald-400">{t('wallet.connectCta')} →</span>
             </div>
           </button>
 
@@ -532,9 +534,9 @@ export default function WalletConnect() {
           >
             <span className="flex items-center gap-2">
               <span>🪐</span>
-              <span>Open Multi-Wallet Hub</span>
+              <span>{t('wallet.openHub')}</span>
             </span>
-            <span className="text-xs opacity-90">Freighter, Lobstr, xBull & more →</span>
+            <span className="text-xs opacity-90">{t('wallet.hubHint')} →</span>
           </button>
 
           {/* Quick Connect Direct Options */}

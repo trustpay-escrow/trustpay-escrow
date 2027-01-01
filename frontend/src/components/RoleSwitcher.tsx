@@ -3,6 +3,7 @@
 import React from 'react';
 import { useWalletStore, ActiveRole } from '@/store/walletStore';
 import { useRovingTabIndex } from '@/hooks/useRovingTabIndex';
+import { useI18n } from '@/lib/i18n';
 
 export interface RoleSwitcherProps {
   className?: string;
@@ -51,14 +52,21 @@ const ROLES: RoleOption[] = [
 
 export function RoleSwitcher({ className = '', showDescriptions = false }: RoleSwitcherProps) {
   const { activeRole, setActiveRole } = useWalletStore();
+  const { t } = useI18n();
+  const roles = ROLES.map((role) => ({
+    ...role,
+    label: t(`roles.${role.id}`),
+    badgeText: t(`roles.${role.id}Badge`),
+    description: t(`roles.${role.id}Desc`),
+  }));
   const activeIndex = Math.max(
     0,
-    ROLES.findIndex((r) => r.id === activeRole)
+    roles.findIndex((r) => r.id === activeRole)
   );
   const { getItemProps } = useRovingTabIndex({
-    count: ROLES.length,
+    count: roles.length,
     activeIndex,
-    onSelect: (index) => setActiveRole(ROLES[index].id),
+    onSelect: (index) => setActiveRole(roles[index].id),
     orientation: 'horizontal',
   });
 
@@ -69,7 +77,7 @@ export function RoleSwitcher({ className = '', showDescriptions = false }: RoleS
         aria-label="Unified Wallet Role Switcher"
         className="flex items-center space-x-1 bg-[#1e1e24] p-1 rounded-xl border border-[#33333b] shadow-inner"
       >
-        {ROLES.map((role, index) => {
+        {roles.map((role, index) => {
           const isActive = activeRole === role.id;
           const itemProps = getItemProps(index);
           return (
@@ -83,7 +91,7 @@ export function RoleSwitcher({ className = '', showDescriptions = false }: RoleS
               onKeyDown={itemProps.onKeyDown}
               data-testid={`role-btn-${role.id}`}
               onClick={() => setActiveRole(role.id)}
-              className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all duration-200 flex items-center space-x-1.5 border border-transparent ${
+              className={`px-3 py-1.5 rounded-lg font-bold text-xs transition-all duration-200 flex items-center space-x-1.5 border border-transparent whitespace-nowrap ${
                 isActive
                   ? role.activeColor
                   : `text-[#a1a1aa] ${role.hoverColor}`
@@ -103,7 +111,7 @@ export function RoleSwitcher({ className = '', showDescriptions = false }: RoleS
 
       {showDescriptions && (
         <p className="text-[11px] text-[#71717a] transition-all">
-          {ROLES.find((r) => r.id === activeRole)?.description}
+          {roles.find((r) => r.id === activeRole)?.description}
         </p>
       )}
     </div>

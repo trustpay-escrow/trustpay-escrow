@@ -8,6 +8,7 @@ import { useArbitration } from '@/hooks/useArbitration';
 import { ArbiterVotingCard } from '@/components/ArbiterVotingCard';
 import { CryptoId } from '@/components/ui/CryptoId';
 import type { TxStage } from '@/lib/soroban';
+import { useI18n } from '@/lib/i18n';
 
 const STAGE_LABELS: Record<TxStage | 'idle', string> = {
   idle: '',
@@ -22,6 +23,7 @@ const STAGE_LABELS: Record<TxStage | 'idle', string> = {
 
 export default function ArbiterPortalPage() {
   const { address } = useWalletStore();
+  const { t } = useI18n();
   const {
     disputes,
     loading,
@@ -66,10 +68,10 @@ export default function ArbiterPortalPage() {
       <main id="main-content" tabIndex={-1} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
         <div className="flex items-center justify-between gap-4 flex-wrap pb-5 border-b border-white/[0.08]">
           <div>
-            <Link href="/projects" className="text-xs font-semibold text-indigo-400 hover:underline">← Back to Projects</Link>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">Arbiter Governance Portal</h1>
+            <Link href="/projects" className="text-xs font-semibold text-indigo-400 hover:underline">← {t('arbiterPortal.backToProjects')}</Link>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">{t('arbiterPortal.title')}</h1>
             <p className="text-xs sm:text-sm text-[#a1a1aa] mt-1">
-              Stake, review disputed escrows, and cast consensus settlement votes.
+              {t('arbiterPortal.subtitle')}
             </p>
           </div>
           <button
@@ -78,23 +80,23 @@ export default function ArbiterPortalPage() {
             disabled={refreshing}
             className="px-4 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-white text-xs font-bold transition-colors cursor-pointer"
           >
-            {refreshing ? 'Refreshing…' : 'Refresh'}
+            {refreshing ? t('arbiterPortal.refreshing') : t('arbiterPortal.refresh')}
           </button>
         </div>
 
         {/* Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#71717a]">Staking Balance</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#71717a]">{t('arbiterPortal.stakingBalance')}</p>
             <p className="text-2xl font-extrabold text-white mt-1 font-mono">
               {stakingBalance ?? '—'} <span className="text-sm text-slate-400">XLM</span>
             </p>
             {address && <p className="text-[10px] text-[#52525b] mt-1"><CryptoId value={address} head={6} tail={4} /></p>}
           </div>
           <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#71717a]">Active Disputes</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#71717a]">{t('arbiterPortal.activeDisputes')}</p>
             <p className="text-2xl font-extrabold text-amber-400 mt-1">{disputes.length}</p>
-            <p className="text-[10px] text-[#52525b] mt-1">Assigned to consensus panel</p>
+            <p className="text-[10px] text-[#52525b] mt-1">{t('arbiterPortal.assignedPanel')}</p>
           </div>
           <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-5 flex flex-col justify-between">
             <div>

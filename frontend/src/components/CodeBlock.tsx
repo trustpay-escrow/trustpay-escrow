@@ -35,7 +35,7 @@ export function CodeBlock({
 
     return lines.map((line, lineIdx) => {
       const tokens: React.ReactNode[] = [];
-      let current = line;
+      const current = line;
       let tokenIdx = 0;
 
       // Check for full line comments or shell comments

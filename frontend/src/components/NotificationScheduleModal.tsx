@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Project } from '@/types';
 import { useNotifications } from '@/hooks/useNotifications';
 import { AccessibleModal } from '@/components/a11y/AccessibleModal';
+import { useI18n } from '@/lib/i18n';
 import {
   NotificationChannelKey,
   NotificationIntervalKey,
@@ -96,6 +97,7 @@ export interface NotificationScheduleModalProps {
 
 export function NotificationScheduleModal({ project, isOpen, onClose }: NotificationScheduleModalProps) {
   const { preferences, savePreferences, preferencesLoading } = useNotifications();
+  const { t } = useI18n();
   const [draft, setDraft] = useState<NotificationPreferences>(preferences);
   const [wasOpen, setWasOpen] = useState(isOpen);
   const [saving, setSaving] = useState(false);
@@ -240,19 +242,19 @@ export function NotificationScheduleModal({ project, isOpen, onClose }: Notifica
           </div>
           <div className="min-w-0">
             <h3 id={titleId} className="text-base sm:text-lg font-extrabold text-white tracking-tight">
-              Milestone Deadline Reminders
+              {t('notifications.scheduleTitle')}
             </h3>
             <p id={subtitleId} className="text-xs text-[#a1a1aa] mt-0.5 truncate">
               {project
                 ? project.title
-                : 'Configure alert intervals and delivery channels for milestone deadlines.'}
+                : t('notifications.scheduleSubtitle')}
             </p>
             <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/25">
-                {activeIntervalCount}/{INTERVALS.length} intervals active
+                {t('notifications.intervalsActive', { active: activeIntervalCount, total: INTERVALS.length })}
               </span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                {activeChannelCount}/{CHANNELS.length} channels on
+                {t('notifications.channelsOn', { active: activeChannelCount, total: CHANNELS.length })}
               </span>
               {project && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white/[0.05] text-[#d4d4d8] border border-white/[0.08]">
