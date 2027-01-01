@@ -75,6 +75,7 @@ import { MilestoneCertificateButton } from '@/components/MilestoneCertificateBut
 import { TooltipHelper } from '@/components/TooltipHelper';
 import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { useSorobanPreflightInspector } from '@/hooks/useSorobanPreflightInspector';
+import { useI18n } from '@/lib/i18n';
 
 export type ClientDashboardTab = 'projects' | 'create' | 'applicants' | 'saved';
 
@@ -84,6 +85,7 @@ export interface ClientDashboardProps {
 
 export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProps) {
   const router = useRouter();
+  const { t } = useI18n();
   const { address, pendingMultisig = [], targetNetwork } = useWalletStore();
   const activeWalletAddress = useActiveWalletAddress() || address;
   const [isMultisig, setIsMultisig] = useState(false);
@@ -1072,21 +1074,21 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#a1a1aa]">
-                <span className="text-blue-400 font-bold uppercase tracking-wider">Client Workspace</span>
+                <span className="text-blue-400 font-bold uppercase tracking-wider">{t('dashboard.clientWorkspace')}</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#e4e4e7] capitalize">
-                  {activeTab === 'projects' && 'my projects'}
-                  {activeTab === 'create' && 'create project'}
-                  {activeTab === 'applicants' && 'applicants'}
-                  {activeTab === 'saved' && 'saved contractors'}
+                <span className="text-[#e4e4e7]">
+                  {activeTab === 'projects' && t('dashboard.myProjects')}
+                  {activeTab === 'create' && t('dashboard.createProject')}
+                  {activeTab === 'applicants' && t('dashboard.applicants')}
+                  {activeTab === 'saved' && t('dashboard.savedContractors')}
                 </span>
                 <OfflineStatusPill className="ml-1" />
               </div>
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white truncate">
-                {activeTab === 'projects' && 'Escrow Command Center'}
-                {activeTab === 'create' && 'Launch New Escrow Project'}
-                {activeTab === 'applicants' && 'Applicant Proposals'}
-                {activeTab === 'saved' && 'Saved Contractors'}
+                {activeTab === 'projects' && t('dashboard.commandCenter')}
+                {activeTab === 'create' && t('dashboard.launchNewProject')}
+                {activeTab === 'applicants' && t('dashboard.applicantProposals')}
+                {activeTab === 'saved' && t('dashboard.savedContractors')}
               </h1>
             </div>
           </div>
@@ -1100,7 +1102,7 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
                   : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
               }`}
             >
-              My Projects
+              {t('dashboard.myProjects')}
             </button>
             <button
               onClick={() => setActiveTab('create')}
@@ -1110,7 +1112,7 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
                   : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
               }`}
             >
-              Create Project
+              {t('dashboard.createProject')}
             </button>
             <button
               onClick={() => setActiveTab('applicants')}
@@ -1120,7 +1122,7 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
                   : 'text-[#a1a1aa] hover:text-white hover:bg-white/[0.05]'
               }`}
             >
-              Applicants (<NumberRoll value={selectedProjectForApplicants?.applicants?.length || 0} />)
+              {t('dashboard.applicants')} (<NumberRoll value={selectedProjectForApplicants?.applicants?.length || 0} />)
             </button>
             <button
               onClick={() => setActiveTab('saved')}
@@ -1131,7 +1133,7 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
               }`}
               data-testid="saved-contractors-tab"
             >
-              Saved Contractors ({starred.length})
+              {t('dashboard.savedContractors')} ({starred.length})
             </button>
           </div>
         </div>
@@ -1143,7 +1145,7 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-white/[0.14] transition-colors">
                 <div>
-                  <div className="text-xs text-[#a1a1aa] font-medium">Total Volume</div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">{t('dashboard.totalVolume')}</div>
                   <div className="text-2xl sm:text-3xl font-black text-white mt-1 tracking-tight">
                     <NumberRoll value={totalVolume} prefix="$" decimals={0} />
                   </div>
@@ -1154,7 +1156,7 @@ export function ClientDashboard({ defaultTab = 'projects' }: ClientDashboardProp
               </div>
               <div className="bg-[#141418] border border-white/[0.08] rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-blue-500/30 transition-colors">
                 <div>
-                  <div className="text-xs text-[#a1a1aa] font-medium">Active Escrows</div>
+                  <div className="text-xs text-[#a1a1aa] font-medium">{t('dashboard.activeEscrows')}</div>
                   <div className="text-2xl sm:text-3xl font-black text-blue-400 mt-1 tracking-tight">
                     <NumberRoll value={activeEscrows} />
                   </div>

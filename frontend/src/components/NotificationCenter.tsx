@@ -8,6 +8,7 @@ import { useNotificationSounds } from '@/hooks/useNotificationSounds';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useRovingTabIndex } from '@/hooks/useRovingTabIndex';
 import { NotificationCategory, NotificationItem, getNotificationCategory } from '@/types/notification';
+import { useI18n } from '@/lib/i18n';
 
 interface NotificationCenterProps {
   isOpen: boolean;
@@ -29,6 +30,7 @@ export function NotificationCenter({ isOpen, onClose, onOpenSchedule }: Notifica
   } = useNotifications();
 
   const { isMuted, toggleMute, volume, setNotificationVolume } = useNotificationSounds();
+  const { t } = useI18n();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -48,11 +50,11 @@ export function NotificationCenter({ isOpen, onClose, onOpenSchedule }: Notifica
   }, [isOpen]);
 
   const tabs: { key: NotificationCategory; label: string; icon: string }[] = [
-    { key: 'all', label: 'All', icon: '🔔' },
-    { key: 'escrow', label: 'Escrow', icon: '💰' },
-    { key: 'proposals', label: 'Proposals', icon: '📬' },
-    { key: 'disputes', label: 'Disputes', icon: '⚠️' },
-    { key: 'system', label: 'System', icon: '⚙️' },
+    { key: 'all', label: t('notifications.all'), icon: '🔔' },
+    { key: 'escrow', label: t('notifications.escrow'), icon: '💰' },
+    { key: 'proposals', label: t('notifications.proposals'), icon: '📬' },
+    { key: 'disputes', label: t('notifications.disputes'), icon: '⚠️' },
+    { key: 'system', label: t('notifications.system'), icon: '⚙️' },
   ];
 
   const activeTabIndex = Math.max(
@@ -143,16 +145,16 @@ export function NotificationCenter({ isOpen, onClose, onOpenSchedule }: Notifica
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 id={titleId} className="text-sm sm:text-base font-extrabold text-white tracking-tight truncate">
-                  Notification Center
+                  {t('notifications.title')}
                 </h2>
                 {totalUnread > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-blue-600 text-[10px] font-bold text-white shrink-0">
-                    {totalUnread} new
+                    {t('notifications.newBadge', { count: totalUnread })}
                   </span>
                 )}
               </div>
               <p className="text-[11px] text-[#a1a1aa] truncate">
-                {totalUnread > 0 ? 'Escrow alerts, proposals & milestone updates' : 'All caught up on escrow alerts'}
+                {totalUnread > 0 ? t('notifications.subtitleUnread') : t('notifications.subtitleCaughtUp')}
               </p>
             </div>
           </div>
@@ -197,7 +199,7 @@ export function NotificationCenter({ isOpen, onClose, onOpenSchedule }: Notifica
         <div className="px-4 sm:px-5 py-2.5 bg-[#181820] border-b border-white/[0.07] flex items-center justify-between gap-3 text-xs text-[#a1a1aa] shrink-0">
           <div className="flex items-center gap-2">
             <span aria-hidden="true" className="text-sm">{isMuted ? '🔇' : '🔊'}</span>
-            <span className="text-[11px] font-semibold text-[#d4d4d8]">Sound Alerts</span>
+            <span className="text-[11px] font-semibold text-[#d4d4d8]">{t('notifications.soundSettings')}</span>
           </div>
           <div className="flex items-center gap-2.5">
             {!isMuted && (
@@ -226,7 +228,7 @@ export function NotificationCenter({ isOpen, onClose, onOpenSchedule }: Notifica
                   : 'bg-blue-500/10 border-blue-500/30 text-blue-300 hover:bg-blue-500/20'
               }`}
             >
-              {isMuted ? 'Unmute' : 'Mute'}
+              {isMuted ? t('notifications.unmute') : t('notifications.mute')}
             </button>
           </div>
         </div>

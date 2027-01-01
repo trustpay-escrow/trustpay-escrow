@@ -8,9 +8,11 @@ import { BalanceWarningBadge } from '@/components/BalanceWarningBadge';
 import { useWalletStore } from '@/store/walletStore';
 import { FiatOnRampModal } from '@/components/FiatOnRampModal';
 import { PathPaymentSwapWidget } from '@/components/PathPaymentSwapWidget';
+import { useI18n } from '@/lib/i18n';
 
 export function CreateProjectWizard() {
   const { address, targetNetwork } = useWalletStore();
+  const { t } = useI18n();
   const [showOnRamp, setShowOnRamp] = useState(false);
   const [showSwap, setShowSwap] = useState(false);
   const {
@@ -40,10 +42,10 @@ export function CreateProjectWizard() {
   } = useCreateProjectForm();
 
   const steps = [
-    { number: 1, title: 'Overview & Category', description: 'Title, scope & visibility' },
-    { number: 2, title: 'Milestones & Deadlines', description: 'Budget & delivery timeline' },
-    { number: 3, title: 'Token & Yield Selection', description: 'Stellar asset & Blend yield' },
-    { number: 4, title: 'On-Chain Review & Deposit', description: 'Escrow summary & lock' },
+    { number: 1, title: t('wizard.step1Title'), description: t('wizard.step1Desc') },
+    { number: 2, title: t('wizard.step2Title'), description: t('wizard.step2Desc') },
+    { number: 3, title: t('wizard.step3Title'), description: t('wizard.step3Desc') },
+    { number: 4, title: t('wizard.step4Title'), description: t('wizard.step4Desc') },
   ];
 
   return (
@@ -52,13 +54,13 @@ export function CreateProjectWizard() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 mb-8 border-b border-[#27272a] gap-3">
         <div>
           <span className="text-xs font-bold text-blue-400 uppercase tracking-widest bg-blue-500/10 px-3 py-1 rounded-full border border-blue-500/20">
-            Escrow Wizard
+            {t('createPage.wizardBadge')}
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-2">
-            Create Escrow Project
+            {t('createPage.wizardTitle')}
           </h1>
           <p className="text-xs sm:text-sm text-[#a1a1aa] mt-1">
-            4-step guided creation with smart contract validation and auto-save.
+            {t('createPage.wizardSubtitle')}
           </p>
         </div>
 
@@ -66,7 +68,7 @@ export function CreateProjectWizard() {
           {draftSavedAt && (
             <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-950/40 border border-emerald-800/40 text-[11px] text-emerald-400">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Draft saved {draftSavedAt}</span>
+              <span>{t('createPage.draftSaved', { time: draftSavedAt })}</span>
             </div>
           )}
           <button
@@ -74,7 +76,7 @@ export function CreateProjectWizard() {
             onClick={clearDraft}
             className="text-[11px] text-[#71717a] hover:text-red-400 transition-colors underline"
           >
-            Clear Draft
+            {t('createPage.clearDraft')}
           </button>
         </div>
       </div>
@@ -103,7 +105,7 @@ export function CreateProjectWizard() {
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-[10px] font-bold tracking-wider uppercase">
-                    Step {s.number} of 4
+                    {t('wizard.stepIndicator', { current: s.number, total: 4 })}
                   </span>
                   {isCompleted ? (
                     <span className="w-5 h-5 rounded-full bg-emerald-500 text-black text-xs font-black flex items-center justify-center">

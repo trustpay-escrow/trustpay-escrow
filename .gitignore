@@ -31,3 +31,6 @@ SKILL.md
 scripts/*
 !scripts/dev-demo.mjs
 !scripts/deploy-testnet.mjs
+
+# Local demo video renders
+*.mp4

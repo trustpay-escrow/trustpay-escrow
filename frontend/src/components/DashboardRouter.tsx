@@ -10,9 +10,12 @@ import { ArbiterDashboard } from './ArbiterDashboard';
 import { RoleSwitcher } from './RoleSwitcher';
 import { OrgWalletSwitcher } from './OrgWalletSwitcher';
 import NotificationBell from './NotificationBell';
+import LanguageSelector from './LanguageSelector';
+import { useI18n } from '@/lib/i18n';
 
 export function DashboardRouter() {
   const { address, activeRole, disconnect } = useWalletStore();
+  const { t } = useI18n();
   const activeWalletAddress = useActiveWalletAddress() || address;
 
   // AUTH GUARD: If user has not connected wallet, block dashboard and require wallet connect
@@ -25,15 +28,15 @@ export function DashboardRouter() {
         <div className="relative z-10 max-w-lg w-full text-center space-y-6">
           <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-[#18181b] border border-[#27272a] text-xs font-semibold text-[#a1a1aa] shadow-xl">
             <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true"></span>
-            <span>Authentication Required</span>
+            <span>{t('wallet.authRequired')}</span>
           </div>
 
           <div className="space-y-2">
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-              Connect Your Wallet
+              {t('wallet.connectHeading')}
             </h1>
             <p className="text-sm text-[#a1a1aa] leading-relaxed max-w-md mx-auto">
-              Please connect your Stellar wallet (Freighter, xBull, Albedo, etc.) to access your projects, submit proposals, or create escrows.
+              {t('wallet.connectSubheading')}
             </p>
           </div>
 
@@ -77,7 +80,7 @@ export function DashboardRouter() {
             <span className="hidden sm:inline text-white/15" aria-hidden="true">|</span>
 
             <div className="inline-flex items-center flex-wrap gap-2 rounded-xl bg-white/[0.04] border border-white/[0.08] px-2.5 py-1.5">
-              <span className="text-[#a1a1aa] text-xs font-medium">Wallet:</span>
+              <span className="text-[#a1a1aa] text-xs font-medium">{t('wallet.walletLabel')}</span>
               <WalletAddressCopy key={displayedAddress} address={displayedAddress} header />
               <span className="text-white/15" aria-hidden="true">·</span>
               <button
@@ -85,27 +88,28 @@ export function DashboardRouter() {
                 onClick={disconnect}
                 className="text-[11px] text-[#a1a1aa] hover:text-red-400 font-semibold transition-colors cursor-pointer"
               >
-                Disconnect
+                {t('wallet.disconnect')}
               </button>
             </div>
           </div>
 
-          {/* Right: Analytics, Org Switcher, Notifications & Role Switcher */}
+          {/* Right: Analytics, Language, Org Switcher, Notifications & Role Switcher */}
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 pt-2 lg:pt-0 border-t border-white/[0.06] lg:border-t-0">
             <div className="flex items-center gap-2 sm:gap-2.5">
               <Link
                 href="/analytics"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors whitespace-nowrap"
               >
                 <span aria-hidden="true">📈</span>
-                <span>Analytics</span>
+                <span>{t('nav.analytics')}</span>
               </Link>
+              <LanguageSelector />
               <OrgWalletSwitcher />
               <NotificationBell />
             </div>
 
             <div className="flex items-center gap-2 pl-0 sm:pl-2 sm:border-l sm:border-white/[0.08]">
-              <span className="text-[#a1a1aa] font-medium text-xs hidden sm:inline">Viewing as:</span>
+              <span className="text-[#a1a1aa] font-medium text-xs hidden sm:inline whitespace-nowrap">{t('wallet.viewingAs')}</span>
               <RoleSwitcher />
             </div>
           </div>

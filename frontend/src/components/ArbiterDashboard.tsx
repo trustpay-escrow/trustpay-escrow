@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useWalletStore } from '@/store/walletStore';
 import { AccessibleModal } from '@/components/a11y/AccessibleModal';
 import { announcePolite } from '@/components/a11y/LiveAnnouncer';
+import { useI18n } from '@/lib/i18n';
 
 export interface DisputedProject {
   id: string;
@@ -72,6 +73,7 @@ const INITIAL_DISPUTES: DisputedProject[] = [
 
 export function ArbiterDashboard() {
   const { address } = useWalletStore();
+  const { t } = useI18n();
   const [disputes, setDisputes] = useState<DisputedProject[]>(INITIAL_DISPUTES);
   const [selectedDispute, setSelectedDispute] = useState<DisputedProject | null>(null);
   const [activeTab, setActiveTab] = useState<'disputes' | 'resolved' | 'policy'>('disputes');
@@ -129,17 +131,17 @@ export function ArbiterDashboard() {
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                ⚖️ Arbiter Chamber
+                ⚖️ {t('dashboard.arbiterChamber')}
               </span>
               <span className="text-xs text-[#a1a1aa] font-mono">
                 {address ? `${address.slice(0, 6)}...${address.slice(-4)}` : 'Arbiter Identity'}
               </span>
             </div>
             <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Dispute Resolution & Consensus Center
+              {t('dashboard.arbiterTitle')}
             </h1>
             <p className="text-xs sm:text-sm text-[#a1a1aa] mt-1">
-              Arbitrate contested escrow contracts and enforce impartial milestone settlements on Stellar Soroban.
+              {t('dashboard.arbiterSubtitle')}
             </p>
           </div>
 
@@ -152,7 +154,7 @@ export function ArbiterDashboard() {
                   : 'bg-[#27272a] text-[#a1a1aa] hover:text-white'
               }`}
             >
-              Active Disputes ({activeDisputesList.length})
+              {t('dashboard.activeDisputes')} ({activeDisputesList.length})
             </button>
             <button
               onClick={() => setActiveTab('resolved')}

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useI18n } from '@/lib/i18n';
 
 export interface MobileBottomNavProps {
   currentTab?: string;
@@ -18,6 +19,7 @@ export function MobileBottomNav({
   unreadNotificationsCount = 0,
   className = '',
 }: MobileBottomNavProps) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState(currentTab);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
@@ -56,7 +58,7 @@ export function MobileBottomNav({
             <div className="w-12 h-1.5 bg-zinc-700 rounded-full mx-auto mb-2" />
 
             <div className="flex items-center justify-between pb-2 border-b border-[#27272a]">
-              <h3 className="text-base font-bold text-white">Quick Actions</h3>
+              <h3 className="text-base font-bold text-white">{t('mobileNav.quickActions')}</h3>
               <button
                 type="button"
                 onClick={() => setIsDrawerOpen(false)}
@@ -77,8 +79,8 @@ export function MobileBottomNav({
                   +
                 </span>
                 <div>
-                  <div className="text-sm font-semibold">Post New Escrow</div>
-                  <div className="text-xs text-zinc-400">Lock milestone funds with smart contract safety</div>
+                  <div className="text-sm font-semibold">{t('mobileNav.postNewEscrow')}</div>
+                  <div className="text-xs text-zinc-400">{t('mobileNav.postNewEscrowDesc')}</div>
                 </div>
               </Link>
 
@@ -91,8 +93,8 @@ export function MobileBottomNav({
                   🔍
                 </span>
                 <div>
-                  <div className="text-sm font-semibold">Browse Marketplace</div>
-                  <div className="text-xs text-zinc-400">Explore open client escrow listings</div>
+                  <div className="text-sm font-semibold">{t('mobileNav.browseMarketplace')}</div>
+                  <div className="text-xs text-zinc-400">{t('mobileNav.browseMarketplaceDesc')}</div>
                 </div>
               </Link>
 
@@ -103,7 +105,7 @@ export function MobileBottomNav({
                   className="flex items-center gap-2.5 p-3 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-white/[0.08] text-white transition-all min-h-[48px]"
                 >
                   <span aria-hidden="true">📈</span>
-                  <span className="text-xs font-semibold">Analytics</span>
+                  <span className="text-xs font-semibold">{t('mobileNav.analytics')}</span>
                 </Link>
                 <Link
                   href="/transactions"
@@ -111,7 +113,7 @@ export function MobileBottomNav({
                   className="flex items-center gap-2.5 p-3 bg-[#232326] hover:bg-[#2a2a30] rounded-xl border border-white/[0.08] text-white transition-all min-h-[48px]"
                 >
                   <span aria-hidden="true">🧾</span>
-                  <span className="text-xs font-semibold">Transactions</span>
+                  <span className="text-xs font-semibold">{t('mobileNav.transactions')}</span>
                 </Link>
               </div>
             </div>
