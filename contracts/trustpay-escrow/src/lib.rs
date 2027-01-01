@@ -510,6 +510,13 @@ impl TrustPayEscrow {
             freelancer.require_auth();
         }
         validate_project_arbiters(&project.client, project.freelancer.as_ref(), &arbiters, 2)?;
+        if let Some(ref recipients) = project.recipients {
+            for share in recipients.iter() {
+                if address_in_list(&arbiters, &share.address) {
+                    return Err(EscrowError::InvalidArbiterPanel);
+                }
+            }
+        }
         if project.state != ProjectState::Active {
             return Err(EscrowError::ProjectNotActive);
         }
@@ -1178,6 +1185,13 @@ impl TrustPayEscrow {
         }
         if project.state != ProjectState::Active {
             return Err(EscrowError::ProjectNotActive);
+        }
+        for share in recipients.iter() {
+            if share.address == project.arbiter
+                || address_in_list(&project.arbiters, &share.address)
+            {
+                return Err(EscrowError::InvalidArbiterPanel);
+            }
         }
         let lead = recipients.get(0).ok_or(EscrowError::InvalidMilestoneAmount)?.address;
         if project.freelancer.as_ref() != Some(&lead) {
