@@ -67,7 +67,10 @@ jobs:
       - name: Build release WASM and verify its ABI
         run: make -C contracts/trustpay-escrow check-wasm-abi
 
-      - name: Check release WASM size budget
+      - name: Install Binaryen (wasm-opt) for Soroban WASM optimization
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq binaryen
+
+      - name: Check optimized release WASM size budget (Stellar 128 KiB limit)
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: make -C contracts/trustpay-escrow check-wasm-size
 
