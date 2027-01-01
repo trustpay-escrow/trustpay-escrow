@@ -2941,6 +2941,8 @@ fn payout_address_changes_destination_and_preserves_signer() {
     use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
     use soroban_sdk::IntoVal;
 
+#[test]
+fn test_two_step_admin_transfer_and_pause_only_blocks_new_escrows() {
     let env = Env::default();
     let contract_id = env.register(TrustPayEscrow, ());
     let escrow = TrustPayEscrowClient::new(&env, &contract_id);
@@ -3034,3 +3036,5 @@ fn payout_address_changes_destination_and_preserves_signer() {
     assert_eq!(token.balance(&client), 50);
     assert_eq!(token.balance(&vault), 275);
 }
+
+
