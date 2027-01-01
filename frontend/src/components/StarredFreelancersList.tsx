@@ -240,7 +240,7 @@ export const StarredFreelancersList: React.FC<StarredFreelancersListProps> = ({
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-8 text-xs text-muted-foreground">
-          No starred contractors match "{searchQuery}"
+          No starred contractors match &quot;{searchQuery}&quot;
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="starred-cards-grid">
